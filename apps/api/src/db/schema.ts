@@ -1,6 +1,25 @@
-import { boolean, index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  serial,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 
-// 店舗まわりのテーブル（shops / areas / genres など）は店舗登録機能の実装時に追加する。
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
 
 export const admins = pgTable("admins", {
   id: serial("id").primaryKey(),
@@ -37,5 +56,137 @@ export const loginAttempts = pgTable(
   (t) => [
     index("login_attempts_ip_created_at_idx").on(t.ip, t.createdAt),
     index("login_attempts_email_created_at_idx").on(t.email, t.createdAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 店舗
+// ---------------------------------------------------------------------------
+
+/** 席タイプ（1 店舗に複数） */
+export const seatType = pgEnum("seat_type", ["standing", "counter", "table"]);
+
+/** 予算帯（昼・夜それぞれ） */
+export const budgetRange = pgEnum("budget_range", [
+  "under_1000", // 〜1,000円
+  "1000_2000", // 1,000〜2,000円
+  "2000_3000", // 2,000〜3,000円
+  "3000_5000", // 3,000〜5,000円
+  "over_5000", // 5,000円〜
+]);
+
+export const shopStatus = pgEnum("shop_status", ["draft", "published"]);
+
+/** エリア（1 店舗に 1 つ） */
+export const areas = pgTable("areas", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** ジャンル（1 店舗に複数） */
+export const genres = pgTable("genres", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  slug: text("slug").notNull().unique(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const shops = pgTable(
+  "shops",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    introduction: text("introduction").notNull(),
+    address: text("address").notNull(),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    googlePlaceId: text("google_place_id").unique(),
+    // 店舗が使っているエリアは削除させない
+    areaId: integer("area_id")
+      .notNull()
+      .references(() => areas.id, { onDelete: "restrict" }),
+    seatTypes: seatType("seat_types").array().notNull().default(sql`'{}'`),
+    budgetLunch: budgetRange("budget_lunch"),
+    budgetDinner: budgetRange("budget_dinner"),
+    businessHours: text("business_hours"),
+    regularHoliday: text("regular_holiday"),
+    websiteUrl: text("website_url"),
+    instagramUrl: text("instagram_url"),
+    xUrl: text("x_url"),
+    tabelogUrl: text("tabelog_url"),
+    /** 訪問日。NULL は未訪問 */
+    visitedOn: date("visited_on", { mode: "string" }),
+    status: shopStatus("status").notNull().default("draft"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("shops_area_id_idx").on(t.areaId),
+    index("shops_status_published_at_idx").on(t.status, t.publishedAt.desc()),
+    check("shops_latitude_range", sql`${t.latitude} between -90 and 90`),
+    check("shops_longitude_range", sql`${t.longitude} between -180 and 180`),
+    // 緯度と経度は両方そろっているか、両方ないかのどちらか
+    check("shops_lat_lng_pair", sql`(${t.latitude} is null) = (${t.longitude} is null)`),
+    // 公開中の店舗は公開日時を必ず持つ
+    check("shops_published_at_required", sql`${t.status} <> 'published' or ${t.publishedAt} is not null`),
+  ],
+);
+
+export const shopGenres = pgTable(
+  "shop_genres",
+  {
+    shopId: integer("shop_id")
+      .notNull()
+      .references(() => shops.id, { onDelete: "cascade" }),
+    // 店舗が使っているジャンルは削除させない
+    genreId: integer("genre_id")
+      .notNull()
+      .references(() => genres.id, { onDelete: "restrict" }),
+  },
+  (t) => [primaryKey({ columns: [t.shopId, t.genreId] }), index("shop_genres_genre_id_idx").on(t.genreId)],
+);
+
+/** 店舗画像（1 店舗最大 5 枚。上限はアプリ側で制御する） */
+export const shopImages = pgTable(
+  "shop_images",
+  {
+    id: serial("id").primaryKey(),
+    shopId: integer("shop_id")
+      .notNull()
+      .references(() => shops.id, { onDelete: "cascade" }),
+    /** オブジェクトストレージ上のキー */
+    objectKey: text("object_key").notNull().unique(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("shop_images_shop_id_sort_order_idx").on(t.shopId, t.sortOrder)],
+);
+
+/** おすすめメニュー */
+export const shopMenus = pgTable(
+  "shop_menus",
+  {
+    id: serial("id").primaryKey(),
+    shopId: integer("shop_id")
+      .notNull()
+      .references(() => shops.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    comment: text("comment"),
+    /** 税込価格（円）。任意 */
+    price: integer("price"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("shop_menus_shop_id_sort_order_idx").on(t.shopId, t.sortOrder),
+    check("shop_menus_price_non_negative", sql`${t.price} >= 0`),
   ],
 );

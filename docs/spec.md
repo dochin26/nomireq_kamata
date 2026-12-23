@@ -50,8 +50,8 @@ app (Hono / Node LTS)
 - `admins`: id, email(unique), password_hash, last_login_at, created_at, updated_at
 - `sessions`: id(token_hash), admin_id, expires_at, created_at
 - `login_attempts`: id, ip, email, succeeded, created_at
-- `areas`: id, name, slug, sort_order（1 店舗 1 エリア）
-- `genres`: id, name, slug, sort_order ／ `shop_genres`: shop_id, genre_id（複数可）
+- `areas`: id, name(unique), slug(unique), sort_order（1 店舗 1 エリア。店舗が使っているエリアは削除不可）
+- `genres`: id, name(unique), slug(unique), sort_order ／ `shop_genres`: shop_id, genre_id（複数可。店舗が使っているジャンルは削除不可）
 - `seat_types`（enum）: standing（立ち飲み）, counter（カウンター）, table（テーブル） ／ `shops.seat_types` に複数保持
 - `shops`: id, name, introduction, address, latitude, longitude, google_place_id, area_id,
   budget_lunch, budget_dinner（予算帯 enum）, business_hours, regular_holiday（自由入力）,
@@ -61,6 +61,8 @@ app (Hono / Node LTS)
 - `shop_menus`: id, shop_id, name, comment, price（任意）, sort_order（おすすめメニュー）
 
 ### マスタ初期値
+
+`pnpm db:seed` で投入する。何度実行しても重複せず、既存の行（管理画面で変えた名前・並び順）は上書きしない。
 
 - エリア: 東口 / 西口 / 京急蒲田 / 蓮沼・矢口
 - ジャンル: 餃子, 中華, ラーメン, 居酒屋, 焼肉・ホルモン, 寿司・和食, 洋食, カフェ, バー, スナック, 海鮮, 肉, フレンチ, 焼きとん, 串

@@ -6,8 +6,9 @@ import { hashPassword } from "../src/auth/password.js";
 import { createDb } from "../src/db/client.js";
 import { admins } from "../src/db/schema.js";
 import { loadEnv, type Env } from "../src/env.js";
+import { TEST_DATABASE_URL } from "./global-setup.js";
 
-const DATABASE_URL = process.env.TEST_DATABASE_URL ?? "postgres://kamata:kamata@127.0.0.1:5433/kamata_test";
+const DATABASE_URL = TEST_DATABASE_URL;
 const ORIGIN = "http://localhost:5173";
 const EMAIL = "owner@example.com";
 const PASSWORD = "correct-horse-battery";
