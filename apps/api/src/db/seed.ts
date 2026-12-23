@@ -33,6 +33,7 @@ const withOrder = (rows: readonly Master[]) => rows.map((r, i) => ({ ...r, sortO
 /**
  * エリア・ジャンルの初期データを投入する。何度実行しても重複しない。
  * 既にある slug・名前の行には触れないので、管理画面で変更した名前や並び順は上書きされない。
+ * ただし管理画面で「削除」したものは再投入で戻ってくるため、本番では最初に 1 回だけ実行する。
  * @returns 新しく追加した件数
  */
 export async function seedMasters(db: DbExecutor): Promise<{ areas: number; genres: number }> {

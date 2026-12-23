@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -15,6 +16,10 @@ import {
 } from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+/**
+ * 更新日時。`$onUpdate` は Drizzle の `update()` 経由のときにアプリ側で値を入れる仕組みなので、
+ * `db.execute(sql`update ...`)` などの生 SQL で更新するときは `updated_at` も自分で設定すること。
+ */
 const updatedAt = () =>
   timestamp("updated_at", { withTimezone: true })
     .notNull()
@@ -97,20 +102,25 @@ export const genres = pgTable("genres", {
   updatedAt: updatedAt(),
 });
 
+/** 公開画面でリンクにする URL 列。javascript: などによる XSS を防ぐため http(s) のみ許可する */
+const httpUrlCheck = (name: string, column: AnyPgColumn) => check(name, sql`${column} ~ '^https?://'`);
+
+/**
+ * 店舗。下書きは店名だけで保存でき、紹介文・住所・エリアは公開時に必須（CHECK 制約で保証）。
+ */
 export const shops = pgTable(
   "shops",
   {
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
-    introduction: text("introduction").notNull(),
-    address: text("address").notNull(),
+    introduction: text("introduction"),
+    address: text("address"),
     latitude: doublePrecision("latitude"),
     longitude: doublePrecision("longitude"),
     googlePlaceId: text("google_place_id").unique(),
     // 店舗が使っているエリアは削除させない
-    areaId: integer("area_id")
-      .notNull()
-      .references(() => areas.id, { onDelete: "restrict" }),
+    areaId: integer("area_id").references(() => areas.id, { onDelete: "restrict" }),
+    // 配列なので重複も保存できてしまう。保存前に API 側で一意にすること
     seatTypes: seatType("seat_types").array().notNull().default(sql`'{}'`),
     budgetLunch: budgetRange("budget_lunch"),
     budgetDinner: budgetRange("budget_dinner"),
@@ -134,8 +144,20 @@ export const shops = pgTable(
     check("shops_longitude_range", sql`${t.longitude} between -180 and 180`),
     // 緯度と経度は両方そろっているか、両方ないかのどちらか
     check("shops_lat_lng_pair", sql`(${t.latitude} is null) = (${t.longitude} is null)`),
-    // 公開中の店舗は公開日時を必ず持つ
-    check("shops_published_at_required", sql`${t.status} <> 'published' or ${t.publishedAt} is not null`),
+    // 公開中の店舗は、公開日時・紹介文・住所・エリアがそろっている
+    check(
+      "shops_published_fields_required",
+      sql`${t.status} <> 'published' or (
+        ${t.publishedAt} is not null
+        and coalesce(btrim(${t.introduction}), '') <> ''
+        and coalesce(btrim(${t.address}), '') <> ''
+        and ${t.areaId} is not null
+      )`,
+    ),
+    httpUrlCheck("shops_website_url_http", t.websiteUrl),
+    httpUrlCheck("shops_instagram_url_http", t.instagramUrl),
+    httpUrlCheck("shops_x_url_http", t.xUrl),
+    httpUrlCheck("shops_tabelog_url_http", t.tabelogUrl),
   ],
 );
 

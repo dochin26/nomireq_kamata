@@ -107,7 +107,7 @@ describe("店舗", () => {
 
   it("店舗が使っているエリアは削除できない", async () => {
     const shop = await insertShop();
-    expect(await pgErrorCode(db.delete(areas).where(eq(areas.id, shop.areaId)))).toBe(RESTRICT_VIOLATION);
+    expect(await pgErrorCode(db.delete(areas).where(eq(areas.id, shop.areaId!)))).toBe(RESTRICT_VIOLATION);
   });
 
   it("店舗が使っているジャンルは削除できない", async () => {
@@ -117,10 +117,44 @@ describe("店舗", () => {
     expect(await pgErrorCode(db.delete(genres).where(eq(genres.id, genre!.id)))).toBe(RESTRICT_VIOLATION);
   });
 
-  it("公開中の店舗は公開日時が必須", async () => {
+  it("下書きは店名だけで保存できる", async () => {
+    const [shop] = await db.insert(shops).values({ name: "気になる店" }).returning();
+    expect(shop).toMatchObject({ name: "気になる店", introduction: null, address: null, areaId: null, status: "draft" });
+  });
+
+  it("公開中の店舗は、公開日時・紹介文・住所・エリアがすべて必須", async () => {
+    const published = { status: "published" as const, publishedAt: new Date() };
     expect(await pgErrorCode(insertShop({ status: "published" }))).toBe(CHECK_VIOLATION);
-    const shop = await insertShop({ status: "published", publishedAt: new Date() });
+    expect(await pgErrorCode(insertShop({ ...published, introduction: null }))).toBe(CHECK_VIOLATION);
+    expect(await pgErrorCode(insertShop({ ...published, introduction: "  " }))).toBe(CHECK_VIOLATION);
+    expect(await pgErrorCode(insertShop({ ...published, address: "" }))).toBe(CHECK_VIOLATION);
+    expect(await pgErrorCode(insertShop({ ...published, areaId: null }))).toBe(CHECK_VIOLATION);
+
+    const shop = await insertShop(published);
     expect(shop.status).toBe("published");
+  });
+
+  it("下書きの店舗を、必須項目が欠けたまま公開に切り替えることはできない", async () => {
+    const [draft] = await db.insert(shops).values({ name: "気になる店" }).returning();
+    const publish = db
+      .update(shops)
+      .set({ status: "published", publishedAt: new Date() })
+      .where(eq(shops.id, draft!.id));
+    expect(await pgErrorCode(publish)).toBe(CHECK_VIOLATION);
+  });
+
+  it("URL 項目は http(s) のみ受け付ける", async () => {
+    for (const column of ["websiteUrl", "instagramUrl", "xUrl", "tabelogUrl"] as const) {
+      expect(await pgErrorCode(insertShop({ [column]: "javascript:alert(1)" }))).toBe(CHECK_VIOLATION);
+      expect(await pgErrorCode(insertShop({ [column]: "ftp://example.com" }))).toBe(CHECK_VIOLATION);
+    }
+    const shop = await insertShop({
+      websiteUrl: "https://example.com",
+      instagramUrl: "https://www.instagram.com/example",
+      xUrl: "http://x.com/example",
+      tabelogUrl: null,
+    });
+    expect(shop.websiteUrl).toBe("https://example.com");
   });
 
   it("緯度と経度は両方そろえる必要があり、範囲外は受け付けない", async () => {

@@ -1,5 +1,5 @@
 {
-  "id": "77b489ac-e96e-47f4-98d8-a15681f2cab4",
+  "id": "03bc3f21-4370-4468-9c80-54e72d697348",
   "prevId": "ef32bb8b-079e-44d6-a34f-d0e801b6956d",
   "version": "7",
   "dialect": "postgresql",
@@ -642,13 +642,13 @@
           "name": "introduction",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "address": {
           "name": "address",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "latitude": {
           "name": "latitude",
@@ -672,7 +672,7 @@
           "name": "area_id",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "seat_types": {
           "name": "seat_types",
@@ -844,9 +844,25 @@
           "name": "shops_lat_lng_pair",
           "value": "(\"shops\".\"latitude\" is null) = (\"shops\".\"longitude\" is null)"
         },
-        "shops_published_at_required": {
-          "name": "shops_published_at_required",
-          "value": "\"shops\".\"status\" <> 'published' or \"shops\".\"published_at\" is not null"
+        "shops_published_fields_required": {
+          "name": "shops_published_fields_required",
+          "value": "\"shops\".\"status\" <> 'published' or (\n        \"shops\".\"published_at\" is not null\n        and coalesce(btrim(\"shops\".\"introduction\"), '') <> ''\n        and coalesce(btrim(\"shops\".\"address\"), '') <> ''\n        and \"shops\".\"area_id\" is not null\n      )"
+        },
+        "shops_website_url_http": {
+          "name": "shops_website_url_http",
+          "value": "\"shops\".\"website_url\" ~ '^https?://'"
+        },
+        "shops_instagram_url_http": {
+          "name": "shops_instagram_url_http",
+          "value": "\"shops\".\"instagram_url\" ~ '^https?://'"
+        },
+        "shops_x_url_http": {
+          "name": "shops_x_url_http",
+          "value": "\"shops\".\"x_url\" ~ '^https?://'"
+        },
+        "shops_tabelog_url_http": {
+          "name": "shops_tabelog_url_http",
+          "value": "\"shops\".\"tabelog_url\" ~ '^https?://'"
         }
       },
       "isRLSEnabled": false

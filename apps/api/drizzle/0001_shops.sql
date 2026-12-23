@@ -53,12 +53,12 @@ CREATE TABLE "shop_menus" (
 CREATE TABLE "shops" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"name" text NOT NULL,
-	"introduction" text NOT NULL,
-	"address" text NOT NULL,
+	"introduction" text,
+	"address" text,
 	"latitude" double precision,
 	"longitude" double precision,
 	"google_place_id" text,
-	"area_id" integer NOT NULL,
+	"area_id" integer,
 	"seat_types" "seat_type"[] DEFAULT '{}' NOT NULL,
 	"budget_lunch" "budget_range",
 	"budget_dinner" "budget_range",
@@ -77,7 +77,16 @@ CREATE TABLE "shops" (
 	CONSTRAINT "shops_latitude_range" CHECK ("shops"."latitude" between -90 and 90),
 	CONSTRAINT "shops_longitude_range" CHECK ("shops"."longitude" between -180 and 180),
 	CONSTRAINT "shops_lat_lng_pair" CHECK (("shops"."latitude" is null) = ("shops"."longitude" is null)),
-	CONSTRAINT "shops_published_at_required" CHECK ("shops"."status" <> 'published' or "shops"."published_at" is not null)
+	CONSTRAINT "shops_published_fields_required" CHECK ("shops"."status" <> 'published' or (
+        "shops"."published_at" is not null
+        and coalesce(btrim("shops"."introduction"), '') <> ''
+        and coalesce(btrim("shops"."address"), '') <> ''
+        and "shops"."area_id" is not null
+      )),
+	CONSTRAINT "shops_website_url_http" CHECK ("shops"."website_url" ~ '^https?://'),
+	CONSTRAINT "shops_instagram_url_http" CHECK ("shops"."instagram_url" ~ '^https?://'),
+	CONSTRAINT "shops_x_url_http" CHECK ("shops"."x_url" ~ '^https?://'),
+	CONSTRAINT "shops_tabelog_url_http" CHECK ("shops"."tabelog_url" ~ '^https?://')
 );
 --> statement-breakpoint
 ALTER TABLE "shop_genres" ADD CONSTRAINT "shop_genres_shop_id_shops_id_fk" FOREIGN KEY ("shop_id") REFERENCES "public"."shops"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
