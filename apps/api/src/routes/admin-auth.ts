@@ -1,9 +1,9 @@
 import { zValidator } from "@hono/zod-validator";
+import { loginSchema } from "@kamata/shared";
 import { eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
-import { z } from "zod";
 import { burnPasswordCheck, verifyPassword } from "../auth/password.js";
 import { acquireLoginLocks, isLockedOut, recordLoginAttempt } from "../auth/rate-limit.js";
 import { createSession, deleteSession, findSessionAdmin, SESSION_TTL_MS, type SessionAdmin } from "../auth/session.js";
@@ -13,11 +13,6 @@ import { admins } from "../db/schema.js";
 export type AdminEnv = { Variables: { admin: SessionAdmin } };
 
 const COOKIE_NAME = "kamata_admin_session";
-
-export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email().max(254),
-  password: z.string().min(1).max(256),
-});
 
 const LOGIN_FAILED = "メールアドレスまたはパスワードが正しくありません";
 const LOCKED_OUT = "ログインの試行回数が上限に達しました。15分ほど時間をおいてから再度お試しください";

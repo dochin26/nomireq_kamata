@@ -1,3 +1,4 @@
+import { loginSchema } from "@kamata/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
@@ -13,6 +14,7 @@ export function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [inputError, setInputError] = useState<string | null>(null);
 
   const mutation = useMutation({
     mutationFn: login,
@@ -28,8 +30,17 @@ export function LoginPage() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    mutation.mutate({ email, password });
+    // API と同じスキーマで先に検証し、形式の誤りは送信せずに伝える
+    const parsed = loginSchema.safeParse({ email, password });
+    if (!parsed.success) {
+      setInputError(parsed.error.issues[0]?.message ?? "入力内容を確認してください");
+      return;
+    }
+    setInputError(null);
+    mutation.mutate(parsed.data);
   };
+
+  const errorMessage = inputError ?? (mutation.isError ? mutation.error.message : null);
 
   return (
     <main className="grid min-h-dvh place-items-center bg-brand-50 px-4">
@@ -40,9 +51,9 @@ export function LoginPage() {
         </header>
 
         <form onSubmit={onSubmit} className="space-y-5 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-stone-200" noValidate>
-          {mutation.isError && (
+          {errorMessage && (
             <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-              {mutation.error.message}
+              {errorMessage}
             </p>
           )}
 

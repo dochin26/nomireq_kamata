@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@kamata/api": "workspace:*",
+    "@kamata/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.9",
     "hono": "^5.0.5",
     "react": "^19.3.1",
