@@ -19,18 +19,27 @@ function adminSpaFallback(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), adminSpaFallback()],
-  server: {
-    port: 5173,
-    proxy: { "/api": "http://localhost:8787" },
-  },
-  build: {
-    rollupOptions: {
-      input: {
-        public: resolve(import.meta.dirname, "index.html"),
-        admin: resolve(import.meta.dirname, "admin/index.html"),
+// 本番ビルドは公開用と管理用を別々に行い、管理用の JS は管理用ホストからだけ配信する。
+//   vite build              → dist/public（アセットは /assets/*）
+//   vite build --mode admin → dist/admin  （アセットは /admin-assets/*）
+// 開発時（vite）は両方の HTML を 1 つのサーバーで配信する。
+export default defineConfig(({ mode }) => {
+  const isAdmin = mode === "admin";
+  return {
+    plugins: [react(), tailwindcss(), adminSpaFallback()],
+    server: {
+      port: 5173,
+      proxy: { "/api": "http://localhost:8787" },
+    },
+    build: {
+      outDir: isAdmin ? "dist/admin" : "dist/public",
+      assetsDir: isAdmin ? "admin-assets" : "assets",
+      emptyOutDir: true,
+      rollupOptions: {
+        input: isAdmin
+          ? resolve(import.meta.dirname, "admin/index.html")
+          : resolve(import.meta.dirname, "index.html"),
       },
     },
-  },
+  };
 });

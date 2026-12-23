@@ -33,6 +33,11 @@ export function DashboardPage() {
           </button>
         </div>
       </header>
+      {signOut.isError && (
+        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
+          ログアウトに失敗しました：{signOut.error.message}
+        </p>
+      )}
       <main className="mx-auto max-w-3xl px-4 py-8">
         <p className="text-stone-600">店舗管理機能は準備中です。</p>
       </main>

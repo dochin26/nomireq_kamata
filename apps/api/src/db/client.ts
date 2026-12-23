@@ -8,3 +8,5 @@ export function createDb(databaseUrl: string) {
 }
 
 export type Db = ReturnType<typeof createDb>["db"];
+/** db 本体とトランザクションのどちらでも受け取れるようにする */
+export type DbExecutor = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];

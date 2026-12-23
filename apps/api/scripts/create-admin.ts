@@ -5,9 +5,8 @@
  */
 import { stdin, stdout } from "node:process";
 import { createInterface } from "node:readline/promises";
-import { hashPassword } from "../src/auth/password.js";
+import { upsertAdmin } from "../src/auth/admin-account.js";
 import { createDb } from "../src/db/client.js";
-import { admins } from "../src/db/schema.js";
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -39,10 +38,6 @@ if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error("メールアドレスの�
 if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`パスワードは${MIN_PASSWORD_LENGTH}文字以上にしてください`);
 
 const { db, pool } = createDb(url);
-const passwordHash = await hashPassword(password);
-await db
-  .insert(admins)
-  .values({ email, passwordHash })
-  .onConflictDoUpdate({ target: admins.email, set: { passwordHash, updatedAt: new Date() } });
+const { revokedSessions } = await upsertAdmin(db, email, password);
 await pool.end();
-console.log(`管理者 ${email} を登録しました`);
+console.log(`管理者 ${email} を登録しました${revokedSessions ? `（既存のセッション ${revokedSessions} 件を無効化）` : ""}`);

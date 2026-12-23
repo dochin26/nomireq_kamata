@@ -17,17 +17,26 @@ const verifyAccess =
 const app = createApp({ db, env, verifyAccess });
 
 // 本番はビルド済み SPA を Host ごとに出し分ける（開発時は Vite が配信する）
+// 公開用と管理用はビルドを分けており、管理用の JS（/admin-assets/*）は管理用ホストからだけ配信する。
 if (env.NODE_ENV === "production") {
-  const dist = resolve(env.WEB_DIST_DIR);
-  const publicHtml = readFileSync(resolve(dist, "index.html"), "utf8");
-  const adminHtml = readFileSync(resolve(dist, "admin/index.html"), "utf8");
+  // 起動時のカレントディレクトリに依存しないよう、このファイルの位置（src/ か dist/）から解決する
+  const dist = env.WEB_DIST_DIR ? resolve(env.WEB_DIST_DIR) : resolve(import.meta.dirname, "../../web/dist");
+  const publicDist = resolve(dist, "public");
+  const adminDist = resolve(dist, "admin");
+  const publicHtml = readFileSync(resolve(publicDist, "index.html"), "utf8");
+  const adminHtml = readFileSync(resolve(adminDist, "admin/index.html"), "utf8");
   const adminHost = env.ADMIN_HOST?.toLowerCase();
+  const isAdminHost = (host: string | undefined) => adminHost !== undefined && hostOf(host) === adminHost;
 
-  app.use("/assets/*", serveStatic({ root: dist }));
+  const servePublicAssets = serveStatic({ root: publicDist });
+  const serveAdminAssets = serveStatic({ root: adminDist });
+  app.use("/assets/*", (c, next) => (isAdminHost(c.req.header("host")) ? next() : servePublicAssets(c, next)));
+  app.use("/admin-assets/*", (c, next) => (isAdminHost(c.req.header("host")) ? serveAdminAssets(c, next) : next()));
   app.get("*", (c) => {
-    if (c.req.path.startsWith("/api/")) return c.notFound();
-    const isAdmin = adminHost !== undefined && hostOf(c.req.header("host")) === adminHost;
-    return c.html(isAdmin ? adminHtml : publicHtml);
+    if (c.req.path.startsWith("/api/") || c.req.path.startsWith("/assets/") || c.req.path.startsWith("/admin-assets/")) {
+      return c.notFound();
+    }
+    return c.html(isAdminHost(c.req.header("host")) ? adminHtml : publicHtml);
   });
 }
 

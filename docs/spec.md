@@ -11,6 +11,7 @@ MVP では店舗登録は管理者（1名）のみが行い、一般利用者は
 
 app (Hono / Node LTS)
   Host ヘッダで公開用 SPA / 管理用 SPA を出し分け
+  （ビルドも分け、管理用の JS は管理用ホストからだけ配信）
   /api/*  … API
   /img/*  … オブジェクトストレージの画像をプロキシ
 ```
@@ -21,7 +22,7 @@ app (Hono / Node LTS)
 
 | 層 | 採用 |
 |---|---|
-| モノレポ | pnpm workspace（`apps/api`, `apps/web`, `packages/shared`） |
+| モノレポ | pnpm workspace（`apps/api`, `apps/web`。共通の Zod スキーマ用に `packages/shared` を追加予定） |
 | API | Hono, Drizzle ORM, Zod, `@node-rs/argon2` |
 | フロント | Vite, React, React Router, TanStack Query, Tailwind CSS。public / admin の 2 エントリ |
 | 型共有 | Hono RPC (`hc`) |
@@ -36,8 +37,10 @@ app (Hono / Node LTS)
 | アカウント | 管理者は 1 名。サインアップ画面なし。`pnpm admin:create` CLI で作成 |
 | パスワード | argon2id でハッシュ化 |
 | セッション | ランダムトークンを Cookie に保存（httpOnly / Secure / SameSite=Strict、本番は `__Host-` 接頭辞）。DB にはトークンの SHA-256 ハッシュのみ保存。有効期限 7 日 |
-| ブルートフォース対策 | 同一 IP（`CF-Connecting-IP`）または同一メールで 15 分間に 5 回失敗するとロック |
-| CSRF | SameSite=Strict + Hono `csrf` ミドルウェア（Origin 検証） |
+| ブルートフォース対策 | 同一 IP（`CF-Connecting-IP`）または同一メールで 15 分間に 5 回失敗するとロック。判定と記録はメール・IP 単位の advisory lock で直列化。試行記録は 24 時間で削除。**メール単位のロックは第三者が管理者を締め出す手段にもなるため、管理用ホストへのアクセスが前段で制限されていることが前提** |
+| CSRF | ①セッション Cookie が SameSite=Strict ②Hono `csrf` ミドルウェア（フォーム送信と同じ Content-Type のときだけ Origin を検証。JSON は対象外）③JSON API は Content-Type が JSON 以外を 400 にし、CORS は許可しない。API を追加するときはこの前提を崩さない |
+| CSP | `default-src 'self'` 基調の厳しめの CSP。Google Maps 導入時に必要なオリジンを追加 |
+| パスワード変更 | `pnpm admin:create` で既存のメールアドレスを指定すると、パスワードを更新し、その管理者のセッションをすべて無効化 |
 | 多層防御 | 管理ホストへのリクエストは `Cf-Access-Jwt-Assertion` を検証（本番のみ） |
 | API | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/me` |
 | 画面 | メールアドレス・パスワードを入力。失敗時のメッセージは共通（どちらが誤りかを伝えない） |

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { upsertAdmin } from "../src/auth/admin-account.js";
 import { hashPassword } from "../src/auth/password.js";
 import { createDb } from "../src/db/client.js";
 import { admins } from "../src/db/schema.js";
@@ -107,6 +108,23 @@ describe("管理者ログイン", () => {
     expect((await login(app, { email: EMAIL, password: PASSWORD })).status).toBe(200);
   });
 
+  it("同時に大量の誤ったリクエストを送っても、失敗として処理されるのは5回まで", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => login(app, { email: EMAIL, password: "wrong" })),
+    );
+    const statuses = results.map((r) => r.status).sort();
+    expect(statuses.filter((s) => s === 401)).toHaveLength(5);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(5);
+  });
+
+  it("パスワードを変更すると既存のセッションが無効になる", async () => {
+    const cookie = sessionCookie(await login(app, { email: EMAIL, password: PASSWORD }));
+    const { revokedSessions } = await upsertAdmin(db, EMAIL, "another-strong-password");
+    expect(revokedSessions).toBe(1);
+    expect((await app.request("/api/admin/me", { headers: { cookie } })).status).toBe(401);
+    expect((await login(app, { email: EMAIL, password: "another-strong-password" })).status).toBe(200);
+  });
+
   it("他オリジンからのフォーム送信は CSRF として拒否する", async () => {
     const res = await app.request("/api/admin/login", {
       method: "POST",
@@ -119,6 +137,29 @@ describe("管理者ログイン", () => {
   it("不正な入力は 400", async () => {
     const res = await login(app, { email: "not-an-email", password: "" });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("環境変数", () => {
+  const prod = {
+    NODE_ENV: "production",
+    DATABASE_URL,
+    ADMIN_ORIGIN: "https://kamata-admin.example.com",
+    ADMIN_HOST: "kamata-admin.example.com",
+    CF_ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.com",
+    CF_ACCESS_AUD: "aud",
+  };
+
+  it("本番で必要な設定がそろっていれば起動できる", () => {
+    expect(() => loadEnv(prod)).not.toThrow();
+  });
+
+  it("本番で ADMIN_HOST がないと起動に失敗する", () => {
+    expect(() => loadEnv({ ...prod, ADMIN_HOST: undefined })).toThrow(/ADMIN_HOST/);
+  });
+
+  it("本番で Cloudflare Access の設定がないと起動に失敗する", () => {
+    expect(() => loadEnv({ ...prod, CF_ACCESS_TEAM_DOMAIN: undefined, CF_ACCESS_AUD: undefined })).toThrow(/Access/);
   });
 });
 

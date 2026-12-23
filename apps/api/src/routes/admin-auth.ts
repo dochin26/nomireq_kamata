@@ -5,7 +5,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import { burnPasswordCheck, verifyPassword } from "../auth/password.js";
-import { isLockedOut, recordLoginAttempt } from "../auth/rate-limit.js";
+import { acquireLoginLocks, isLockedOut, recordLoginAttempt } from "../auth/rate-limit.js";
 import { createSession, deleteSession, findSessionAdmin, SESSION_TTL_MS, type SessionAdmin } from "../auth/session.js";
 import type { Db } from "../db/client.js";
 import { admins } from "../db/schema.js";
@@ -43,15 +43,19 @@ export function createAdminAuthRoutes(db: Db, opts: { secureCookie: boolean }) {
       const { email, password } = c.req.valid("json");
       const ip = clientIp(c);
 
-      if (await isLockedOut(db, ip, email)) {
-        return c.json({ error: LOCKED_OUT }, 429);
-      }
+      const result = await db.transaction(async (tx) => {
+        await acquireLoginLocks(tx, ip, email);
+        if (await isLockedOut(tx, ip, email)) return { kind: "locked" } as const;
 
-      const [admin] = await db.select().from(admins).where(eq(admins.email, email)).limit(1);
-      const ok = admin ? await verifyPassword(admin.passwordHash, password) : (await burnPasswordCheck(password), false);
-      await recordLoginAttempt(db, ip, email, ok);
+        const [admin] = await tx.select().from(admins).where(eq(admins.email, email)).limit(1);
+        const ok = admin ? await verifyPassword(admin.passwordHash, password) : (await burnPasswordCheck(password), false);
+        await recordLoginAttempt(tx, ip, email, ok);
+        return admin && ok ? ({ kind: "ok", admin } as const) : ({ kind: "failed" } as const);
+      });
 
-      if (!admin || !ok) return c.json({ error: LOGIN_FAILED }, 401);
+      if (result.kind === "locked") return c.json({ error: LOCKED_OUT }, 429);
+      if (result.kind === "failed") return c.json({ error: LOGIN_FAILED }, 401);
+      const { admin } = result;
 
       const { token } = await createSession(db, admin.id);
       await db.update(admins).set({ lastLoginAt: new Date() }).where(eq(admins.id, admin.id));
