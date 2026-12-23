@@ -10,6 +10,7 @@
     "db:up": "docker compose -f compose.dev.yaml up -d",
     "db:down": "docker compose -f compose.dev.yaml down",
     "db:migrate": "pnpm --filter @kamata/api db:migrate",
+    "db:seed": "pnpm --filter @kamata/api db:seed",
     "admin:create": "pnpm --filter @kamata/api admin:create"
   }
 }
