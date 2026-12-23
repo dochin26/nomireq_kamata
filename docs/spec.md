@@ -1,0 +1,93 @@
+# 蒲田しよか！ 仕様書（MVP）
+
+蒲田のおすすめ飲食店を紹介するアプリ。参考元は [nomirec](https://github.com/dochin26/nomirec)（Rails / MySQL）。
+MVP では店舗登録は管理者（1名）のみが行い、一般利用者はユーザー登録なしで閲覧・検索できる。
+
+## 1. アプリ構成
+
+```
+公開用ホスト → 公開サイト（SPA）
+管理用ホスト → 管理画面（SPA）
+
+app (Hono / Node LTS)
+  Host ヘッダで公開用 SPA / 管理用 SPA を出し分け
+  （ビルドも分け、管理用の JS は管理用ホストからだけ配信）
+  /api/*  … API
+  /img/*  … オブジェクトストレージの画像をプロキシ
+```
+
+- インフラ・運用の構成は非公開のため、このリポジトリには記載しない。
+
+## 2. 技術スタック
+
+| 層 | 採用 |
+|---|---|
+| モノレポ | pnpm workspace（`apps/api`, `apps/web`。共通の Zod スキーマ用に `packages/shared` を追加予定） |
+| API | Hono, Drizzle ORM, Zod, `@node-rs/argon2` |
+| フロント | Vite, React, React Router, TanStack Query, Tailwind CSS。public / admin の 2 エントリ |
+| 型共有 | Hono RPC (`hc`) |
+| DB | PostgreSQL 19 |
+| 画像 | S3 互換オブジェクトストレージ、アップロード時に sharp で WebP 変換（大・小 2 サイズ） |
+| 地図 | Google Maps（表示）、Google Places（登録時の店名→住所・緯度経度補完） |
+
+## 3. 管理者認証
+
+| 項目 | 仕様 |
+|---|---|
+| アカウント | 管理者は 1 名。サインアップ画面なし。`pnpm admin:create` CLI で作成 |
+| パスワード | argon2id でハッシュ化 |
+| セッション | ランダムトークンを Cookie に保存（httpOnly / Secure / SameSite=Strict、本番は `__Host-` 接頭辞）。DB にはトークンの SHA-256 ハッシュのみ保存。有効期限 7 日 |
+| ブルートフォース対策 | 同一 IP（`CF-Connecting-IP`）または同一メールで 15 分間に 5 回失敗するとロック。判定と記録はメール・IP 単位の advisory lock で直列化。試行記録は 24 時間で削除。**メール単位のロックは第三者が管理者を締め出す手段にもなるため、管理用ホストへのアクセスが前段で制限されていることが前提** |
+| CSRF | ①セッション Cookie が SameSite=Strict ②Hono `csrf` ミドルウェア（フォーム送信と同じ Content-Type のときだけ Origin を検証。JSON は対象外）③JSON API は Content-Type が JSON 以外を 400 にし、CORS は許可しない。API を追加するときはこの前提を崩さない |
+| CSP | `default-src 'self'` 基調の厳しめの CSP。Google Maps 導入時に必要なオリジンを追加 |
+| パスワード変更 | `pnpm admin:create` で既存のメールアドレスを指定すると、パスワードを更新し、その管理者のセッションをすべて無効化 |
+| 多層防御 | 管理ホストへのリクエストは `Cf-Access-Jwt-Assertion` を検証（本番のみ） |
+| API | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/me` |
+| 画面 | メールアドレス・パスワードを入力。失敗時のメッセージは共通（どちらが誤りかを伝えない） |
+
+## 4. データモデル
+
+- `admins`: id, email(unique), password_hash, last_login_at, created_at, updated_at
+- `sessions`: id(token_hash), admin_id, expires_at, created_at
+- `login_attempts`: id, ip, email, succeeded, created_at
+- `areas`: id, name, slug, sort_order（1 店舗 1 エリア）
+- `genres`: id, name, slug, sort_order ／ `shop_genres`: shop_id, genre_id（複数可）
+- `seat_types`（enum）: standing（立ち飲み）, counter（カウンター）, table（テーブル） ／ `shops.seat_types` に複数保持
+- `shops`: id, name, introduction, address, latitude, longitude, google_place_id, area_id,
+  budget_lunch, budget_dinner（予算帯 enum）, business_hours, regular_holiday（自由入力）,
+  website_url, instagram_url, x_url, tabelog_url, visited_on（date、NULL = 未訪問）,
+  status（draft / published）, published_at, created_at, updated_at
+- `shop_images`: id, shop_id, object_key, sort_order（1 店舗最大 5 枚）
+- `shop_menus`: id, shop_id, name, comment, price（任意）, sort_order（おすすめメニュー）
+
+### マスタ初期値
+
+- エリア: 東口 / 西口 / 京急蒲田 / 蓮沼・矢口
+- ジャンル: 餃子, 中華, ラーメン, 居酒屋, 焼肉・ホルモン, 寿司・和食, 洋食, カフェ, バー, スナック, 海鮮, 肉, フレンチ, 焼きとん, 串
+- 席タイプ: 立ち飲み / カウンター / テーブル
+- 予算帯（昼・夜それぞれ）: 〜1,000円 / 1,000〜2,000円 / 2,000〜3,000円 / 3,000〜5,000円 / 5,000円〜
+
+## 5. 画面
+
+### 公開（ログイン不要）
+- トップ: エリア選択 → ジャンル・席タイプ選択、キーワード検索、新着店舗
+- 店舗一覧: 絞り込み結果、ページネーション
+- 店舗詳細: 写真、おすすめメニュー、店舗情報、訪問済みバッジ、Google Map
+
+### 管理
+- ログイン
+- 店舗一覧（下書き・未訪問を含む）、店舗の登録・編集・削除（Places 補完）
+- ジャンル・エリア管理
+
+## 6. 検索仕様
+
+- エリア: 単一選択（「すべて」あり）
+- ジャンル・席タイプ: 複数選択、各条件内は OR
+- キーワード: 店名・紹介文・おすすめメニュー名の部分一致（ILIKE）
+- 訪問済みのみ: 任意のフィルタ
+- 異なる条件どうしは AND
+- 公開対象は `status = published` のみ。未訪問の店舗も公開する（「気になる（未訪問）」表示）
+
+## 7. MVP 対象外
+
+ユーザー登録、コメント、いいね、ブックマーク、OGP / SEO 対応（必要時に店舗詳細のみ後付け）、訪問履歴の複数記録

@@ -1,1 +1,25 @@
-# nomireq_kamata
+# 蒲田しよか！
+
+蒲田のおすすめ飲食店を紹介するアプリ。仕様は [docs/spec.md](docs/spec.md)。
+
+## ローカル開発
+
+```sh
+pnpm install
+cp apps/api/.env.example apps/api/.env
+pnpm db:up          # PostgreSQL 19（127.0.0.1:5433、テスト用 DB kamata_test も作成）
+pnpm db:migrate
+DATABASE_URL=postgres://kamata:kamata@127.0.0.1:5433/kamata_test pnpm --filter @kamata/api exec tsx scripts/migrate.ts
+pnpm admin:create   # 管理者アカウントを対話式で作成
+pnpm dev            # API: http://localhost:8787 / Web: http://localhost:5173
+```
+
+- 公開サイト: http://localhost:5173/
+- 管理画面: http://localhost:5173/admin/ （本番は `kamata-admin.<ドメイン>` の直下）
+
+## テスト
+
+```sh
+pnpm test        # API の結合テスト（kamata_test DB を使用）
+pnpm typecheck
+```
