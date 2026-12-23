@@ -1,0 +1,15 @@
+{
+  "name": "kamata-shiyoka",
+  "private": true,
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm --filter @kamata/web build && pnpm --filter @kamata/api build",
+    "test": "pnpm --filter @kamata/api test",
+    "typecheck": "pnpm -r typecheck",
+    "db:up": "docker compose -f compose.dev.yaml up -d",
+    "db:down": "docker compose -f compose.dev.yaml down",
+    "db:migrate": "pnpm --filter @kamata/api db:migrate",
+    "admin:create": "pnpm --filter @kamata/api admin:create"
+  }
+}
