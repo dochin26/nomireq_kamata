@@ -199,7 +199,8 @@ async function checkMasters(
 
   let areaName: string | null = null;
   if (data.areaId !== null) {
-    const [area] = await tx.select().from(areas).where(eq(areas.id, data.areaId));
+    // 名前の変更（FOR UPDATE）と同時に走っても古い名前で search_text を作らないよう、FOR SHARE で読む
+    const [area] = await tx.select().from(areas).where(eq(areas.id, data.areaId)).for("share");
     if (!area) {
       fieldErrors.areaId = ["選択したエリアが見つかりません"];
     } else if (!area.isActive && existing?.areaId !== area.id) {
@@ -215,7 +216,8 @@ async function checkMasters(
       .select()
       .from(genres)
       .where(inArray(genres.id, data.genreIds))
-      .orderBy(asc(genres.sortOrder), asc(genres.id));
+      .orderBy(asc(genres.sortOrder), asc(genres.id))
+      .for("share");
     const found = new Set(rows.map((g) => g.id));
     const messages: string[] = [];
     if (data.genreIds.some((gid) => !found.has(gid))) messages.push("選択したジャンルが見つかりません");

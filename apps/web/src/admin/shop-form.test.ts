@@ -106,9 +106,9 @@ describe("カラオケ", () => {
 
 describe("選択肢", () => {
   const items: MasterItem[] = [
-    { id: 1, name: "東口", slug: "higashiguchi", sortOrder: 10, isActive: true, shopCount: 0 },
-    { id: 2, name: "西口", slug: "nishiguchi", sortOrder: 20, isActive: false, shopCount: 1 },
-    { id: 3, name: "京急蒲田", slug: "keikyu-kamata", sortOrder: 30, isActive: false, shopCount: 0 },
+    { id: 1, name: "東口", slug: "higashiguchi", sortOrder: 10, isActive: true, shopCount: 0, publishedShopCount: 0 },
+    { id: 2, name: "西口", slug: "nishiguchi", sortOrder: 20, isActive: false, shopCount: 1, publishedShopCount: 1 },
+    { id: 3, name: "京急蒲田", slug: "keikyu-kamata", sortOrder: 30, isActive: false, shopCount: 0, publishedShopCount: 0 },
   ];
 
   it("表示中の項目と、既に選ばれている非表示の項目だけを出す", () => {

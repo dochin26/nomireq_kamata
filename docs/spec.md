@@ -53,6 +53,9 @@ app (Hono / Node LTS)
 - `areas`: id, name(unique), slug(unique), sort_order, is_active（1 店舗 1 エリア。店舗が使っているエリアは削除不可）
 - `genres`: id, name(unique), slug(unique), sort_order, is_active ／ `shop_genres`: shop_id, genre_id（複数可。店舗が使っているジャンルは削除不可）
   - `is_active`（既定 true）を false にすると選択肢から隠す。店舗が使っていて削除できない項目にも使う
+  - 非表示は**管理画面の選択肢だけ**に効く。公開中の店舗が使っている間は、公開サイトの検索の選択肢にも店舗詳細にも出す
+    （非表示にしたことで、公開中の店舗がエリア・ジャンルで見つからなくならないように）。
+    公開中の店舗が使っている項目を非表示にするときは、管理画面でそのことを確認してから切り替える
 - 値の一覧（席タイプ・予算帯・カラオケの機種）は enum ではなく text（配列は text[]）で持ち、許す値は CHECK 制約で決める。
   値は `packages/shared` の定数から作る（enum は値を消す・名前を変えるのが難しいため）。下書き / 公開（`shop_status`）だけは増減しないので enum
   - 席タイプ（`shops.seat_types`、複数）: standing（立ち飲み）, counter（カウンター）, table（テーブル）
@@ -103,7 +106,9 @@ app (Hono / Node LTS)
   - エリア・ジャンルの選択肢は、表示中の項目と、その店舗で既に選ばれている非表示の項目だけ
   - 緯度・経度は当面は数値で入力する（Places 補完を足した後も手で直す欄として残す）
 - ジャンル・エリア管理（`/masters`。追加・名前の変更・並び替え・削除・表示 / 非表示）
-  - 追加時に slug（公開サイトの URL に使う英数字。英小文字・数字をハイフンでつなぐ）を手で入力する。後から変更しない
+  - 追加時に slug（公開サイトの URL に使う英数字。英小文字・数字をハイフンでつなぐ）を手で入力する。
+    URL が変わらないよう、どの店舗にも使われていない間だけ変えられる（打ち間違いを直す用）
+  - 名前は、表記の揺れ（ひらがな / カタカナ、全角 / 半角、空白）を除いて既存の項目と同じならエラー（検索で区別できない名前を並べない）
   - 並び替えは ↑↓ ボタン。押すたびに保存する
   - 店舗に使われている項目は削除できない（理由として使っている店舗の数を表示し、「非表示」を案内する）
   - 名前を変えたら、その項目を使っている店舗の検索用の文字列を同じトランザクションで作り直す
@@ -119,9 +124,9 @@ app (Hono / Node LTS)
 | `POST /api/admin/shops` | 登録（201） |
 | `PUT /api/admin/shops/:id` | 更新（丸ごと入れ替え。全項目と `expectedUpdatedAt` が必要。別の画面で更新されていたら 409） |
 | `DELETE /api/admin/shops/:id` | 削除（204） |
-| `GET /api/admin/masters` | 選択肢用のエリア・ジャンル（非表示の項目も `isActive: false` で含める。slug と使っている店舗の数付き） |
+| `GET /api/admin/masters` | 選択肢用のエリア・ジャンル（非表示の項目も `isActive: false` で含める。slug、使っている店舗の数、うち公開中の店舗の数付き） |
 | `GET/POST /api/admin/areas`・`/genres` | エリア・ジャンルの一覧・追加（名前と slug。末尾に並ぶ） |
-| `PATCH /api/admin/areas/:id`・`/genres/:id` | 名前・表示 / 非表示の変更（slug は変えない） |
+| `PATCH /api/admin/areas/:id`・`/genres/:id` | 名前・slug・表示 / 非表示の変更（slug は店舗に使われていない間だけ） |
 | `PUT /api/admin/areas/order`・`/genres/order` | 並び順の保存（全 ID を新しい順で送る。別の画面で増減していたら 409） |
 | `DELETE /api/admin/areas/:id`・`/genres/:id` | 削除（店舗に使われていれば 409 で理由を返す） |
 

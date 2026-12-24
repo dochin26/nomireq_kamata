@@ -397,27 +397,28 @@ const masterName = z
   .min(1, "名前を入力してください")
   .max(MASTER_LIMITS.name, `${MASTER_LIMITS.name}文字以内で入力してください`);
 
-/**
- * エリア・ジャンルの追加。slug は公開側の URL に使う英数字の識別子（例: 餃子 → gyoza）。
- * 英小文字・数字をハイフンでつないだ形だけを受け付け、一度決めたら変えない。
- */
-export const masterCreateSchema = z.object({
-  name: masterName,
-  slug: z
-    .string()
-    .trim()
-    .max(MASTER_LIMITS.slug, `${MASTER_LIMITS.slug}文字以内で入力してください`)
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "英小文字・数字をハイフンでつないで入力してください（例: yaki-ton）"),
-});
+/** 公開側の URL に使う英数字の識別子（例: 餃子 → gyoza）。英小文字・数字をハイフンでつないだ形だけ */
+const masterSlug = z
+  .string()
+  .trim()
+  .max(MASTER_LIMITS.slug, `${MASTER_LIMITS.slug}文字以内で入力してください`)
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "英小文字・数字をハイフンでつないで入力してください（例: yaki-ton）");
+
+/** エリア・ジャンルの追加 */
+export const masterCreateSchema = z.object({ name: masterName, slug: masterSlug });
 export type MasterCreateInput = z.input<typeof masterCreateSchema>;
 
-/** エリア・ジャンルの変更（名前・表示 / 非表示のどちらか。slug は変えない） */
+/**
+ * エリア・ジャンルの変更（名前・slug・表示 / 非表示のいずれか）。
+ * slug は公開側の URL に使うので、どの店舗にも使われていない間だけ変えられる（打ち間違いを直す用。API が確かめる）。
+ */
 export const masterUpdateSchema = z
   .object({
     name: masterName.optional(),
+    slug: masterSlug.optional(),
     isActive: z.boolean().optional(),
   })
-  .refine((v) => v.name !== undefined || v.isActive !== undefined, "変更する項目がありません");
+  .refine((v) => v.name !== undefined || v.slug !== undefined || v.isActive !== undefined, "変更する項目がありません");
 export type MasterUpdateInput = z.input<typeof masterUpdateSchema>;
 
 /** エリア・ジャンルの並び順（すべての ID を新しい順番で送る） */

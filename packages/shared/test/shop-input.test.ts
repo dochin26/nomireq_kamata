@@ -404,9 +404,11 @@ describe("エリア・ジャンルの入力", () => {
     expect(masterCreateSchema.safeParse({ name: "あ".repeat(31), slug: "a" }).success).toBe(false);
   });
 
-  it("変更は名前か表示 / 非表示のどちらかが必要", () => {
+  it("変更は名前・slug・表示 / 非表示のいずれかが必要", () => {
     expect(masterUpdateSchema.parse({ isActive: false })).toEqual({ isActive: false });
     expect(masterUpdateSchema.parse({ name: "焼き鳥・串" })).toEqual({ name: "焼き鳥・串" });
+    expect(masterUpdateSchema.parse({ slug: " yakitori " })).toEqual({ slug: "yakitori" });
+    expect(masterUpdateSchema.safeParse({ slug: "Bad Slug" }).success).toBe(false);
     expect(masterUpdateSchema.safeParse({}).success).toBe(false);
   });
 

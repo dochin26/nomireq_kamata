@@ -2,7 +2,7 @@
  * 管理画面のエリア・ジャンル（マスタ）の一覧・追加・変更・並び替え・削除。
  * エリアとジャンルは列の構成が同じなので、同じ処理を種類（kind）ごとの設定で使い分ける。
  */
-import type { FieldErrors, MasterCreateInput, MasterUpdateInput } from "@kamata/shared";
+import { type FieldErrors, type MasterCreateInput, type MasterUpdateInput, normalizeForSearch } from "@kamata/shared";
 import { asc, eq, sql } from "drizzle-orm";
 import type { Db, DbExecutor } from "../db/client.js";
 import { areas, genres, shopGenres, shops } from "../db/schema.js";
@@ -18,6 +18,8 @@ export type MasterItem = {
   isActive: boolean;
   /** この項目を使っている店舗の数（下書きを含む） */
   shopCount: number;
+  /** この項目を使っている公開中の店舗の数（非表示にしても公開サイトには出続ける店舗） */
+  publishedShopCount: number;
 };
 
 // genres は areas と同じ列の構成なので、同じ型として扱う
@@ -32,8 +34,12 @@ const CONFIG: Record<
      * この項目を使っている店舗の数を数える SQL（一覧の shopCount）。
      * Drizzle は単一テーブルの select の中で列をテーブル名なし（"id"）で書き出すため、
      * サブクエリでは外側の列と取り違えないよう、テーブル名付きで書く。
+     * 文字列で書いているのでテーブル名・列名を変えても型チェックでは気づけないが、
+     * 「使っていない項目は 0 件」のテスト（admin-masters.test.ts）で気づける。
      */
     countSql: () => ReturnType<typeof sql<number>>;
+    /** この項目を使っている公開中の店舗の数を数える SQL（publishedShopCount）。書き方の注意は countSql と同じ */
+    publishedCountSql: () => ReturnType<typeof sql<number>>;
     /** この項目を使っている店舗の ID */
     shopIdsUsing: (tx: DbExecutor, id: number) => Promise<number[]>;
   }
@@ -42,6 +48,8 @@ const CONFIG: Record<
     table: areas,
     label: "エリア",
     countSql: () => sql<number>`(select count(*)::int from "shops" where "shops"."area_id" = "areas"."id")`,
+    publishedCountSql: () =>
+      sql<number>`(select count(*)::int from "shops" where "shops"."area_id" = "areas"."id" and "shops"."status" = 'published')`,
     shopIdsUsing: async (tx, id) =>
       (await tx.select({ id: shops.id }).from(shops).where(eq(shops.areaId, id))).map((r) => r.id),
   },
@@ -49,6 +57,8 @@ const CONFIG: Record<
     table: genres as unknown as MasterTable,
     label: "ジャンル",
     countSql: () => sql<number>`(select count(*)::int from "shop_genres" where "shop_genres"."genre_id" = "genres"."id")`,
+    publishedCountSql: () =>
+      sql<number>`(select count(*)::int from "shop_genres" join "shops" on "shops"."id" = "shop_genres"."shop_id" where "shop_genres"."genre_id" = "genres"."id" and "shops"."status" = 'published')`,
     shopIdsUsing: async (tx, id) =>
       (await tx.select({ id: shopGenres.shopId }).from(shopGenres).where(eq(shopGenres.genreId, id))).map((r) => r.id),
   },
@@ -64,7 +74,7 @@ export type MasterResult =
 
 /** 一覧（並び順。非表示の項目も含める）。店舗の選択肢と、エリア・ジャンルの管理画面の両方で使う */
 export async function listMasterItems(db: DbExecutor, kind: MasterKind): Promise<MasterItem[]> {
-  const { table, countSql } = CONFIG[kind];
+  const { table, countSql, publishedCountSql } = CONFIG[kind];
   return db
     .select({
       id: table.id,
@@ -73,6 +83,7 @@ export async function listMasterItems(db: DbExecutor, kind: MasterKind): Promise
       sortOrder: table.sortOrder,
       isActive: table.isActive,
       shopCount: countSql(),
+      publishedShopCount: publishedCountSql(),
     })
     .from(table)
     .orderBy(asc(table.sortOrder), asc(table.id));
@@ -86,11 +97,28 @@ async function getItem(db: DbExecutor, kind: MasterKind, id: number): Promise<Ma
   return (await listMasterItems(db, kind)).find((item) => item.id === id) ?? null;
 }
 
+/**
+ * 名前が、表記の揺れ（ひらがな / カタカナ、全角 / 半角、空白）を除いて既存の項目と同じなら、そのエラー。
+ * 「ラーメン」と「ﾗｰﾒﾝ」のように、検索で区別できない名前が並ぶのを防ぐ。
+ */
+async function similarNameErrors(tx: DbExecutor, kind: MasterKind, name: string, exceptId?: number): Promise<FieldErrors | null> {
+  const { table, label } = CONFIG[kind];
+  // 同時に追加・変更して揺れ違いの名前が両方入らないよう、表をロックしてから比べる
+  await tx.execute(sql`lock table ${table} in share row exclusive mode`);
+  const key = normalizeForSearch(name);
+  const rows = await tx.select({ id: table.id, name: table.name }).from(table);
+  const same = rows.find((r) => r.id !== exceptId && normalizeForSearch(r.name) === key);
+  if (!same) return null;
+  return { name: [same.name === name ? `同じ名前の${label}があります` : `表記の揺れを除くと「${same.name}」と同じ名前です`] };
+}
+
 /** 追加する。並び順は末尾 */
 export async function createMaster(db: Db, kind: MasterKind, input: MasterCreateInput): Promise<MasterResult> {
   const { table } = CONFIG[kind];
   try {
     return await db.transaction(async (tx) => {
+      const similar = await similarNameErrors(tx, kind, input.name);
+      if (similar) return { kind: "invalid", fieldErrors: similar } as const;
       const [{ max }] = (await tx
         .select({ max: sql<number>`coalesce(max(${table.sortOrder}), 0)::int` })
         .from(table)) as [{ max: number }];
@@ -108,19 +136,42 @@ export async function createMaster(db: Db, kind: MasterKind, input: MasterCreate
 }
 
 /**
- * 名前・表示 / 非表示を変える。
- * 名前を変えたときは、その項目を使っている店舗の search_text（エリア名・ジャンル名を含む）を同じトランザクションで作り直す。
+ * 名前・slug・表示 / 非表示を変える。
+ * - 名前を変えたときは、その項目を使っている店舗の search_text（エリア名・ジャンル名を含む）を同じトランザクションで作り直す
+ * - slug は公開側の URL に使うので、どの店舗にも使われていない間だけ変えられる
  */
 export async function updateMaster(db: Db, kind: MasterKind, id: number, input: MasterUpdateInput): Promise<MasterResult> {
   const { table } = CONFIG[kind];
   try {
     return await db.transaction(async (tx) => {
-      const [current] = await tx.select({ name: table.name }).from(table).where(eq(table.id, id)).for("update");
+      const [current] = await tx
+        .select({ name: table.name, slug: table.slug })
+        .from(table)
+        .where(eq(table.id, id))
+        .for("update");
       if (!current) return { kind: "not_found" } as const;
+
+      if (input.name !== undefined && input.name !== current.name) {
+        const similar = await similarNameErrors(tx, kind, input.name, id);
+        if (similar) return { kind: "invalid", fieldErrors: similar } as const;
+      }
+      if (input.slug !== undefined && input.slug !== current.slug) {
+        const used = (await CONFIG[kind].shopIdsUsing(tx, id)).length;
+        if (used > 0) {
+          return {
+            kind: "invalid",
+            fieldErrors: { slug: [`${used} 店舗で使われているため slug は変えられません（公開サイトの URL が変わるため）`] },
+          } as const;
+        }
+      }
 
       await tx
         .update(table)
-        .set({ ...(input.name !== undefined && { name: input.name }), ...(input.isActive !== undefined && { isActive: input.isActive }) })
+        .set({
+          ...(input.name !== undefined && { name: input.name }),
+          ...(input.slug !== undefined && { slug: input.slug }),
+          ...(input.isActive !== undefined && { isActive: input.isActive }),
+        })
         .where(eq(table.id, id));
 
       if (input.name !== undefined && input.name !== current.name) {

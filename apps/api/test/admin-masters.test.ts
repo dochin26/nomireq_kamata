@@ -88,11 +88,71 @@ for (const [kind, label, slug, sample] of [
       }
     });
 
+    it("公開中の店舗の数は、下書きの店舗を数えない", async () => {
+      const table = kind === "areas" ? areas : genres;
+      const id = await idOf(table, slug);
+      const use = kind === "areas" ? { areaId: id } : { genreIds: [id] };
+      await createShop({ name: "下書きの店", ...use });
+      const published = {
+        introduction: "紹介文",
+        address: "東京都大田区蒲田5丁目",
+        areaId: await idOf(areas, "higashiguchi"),
+        latitude: 35.56,
+        longitude: 139.71,
+        hasKaraoke: false,
+        status: "published",
+      };
+      await createShop({ name: "公開の店", ...published, ...use });
+      const { items } = await (await call("GET", `/${kind}`)).json();
+      expect(items.find((i: { id: number }) => i.id === id)).toMatchObject({ shopCount: 2, publishedShopCount: 1 });
+    });
+
+    it("表記の揺れを除くと同じ名前は、追加でも名前の変更でもエラーにする", async () => {
+      await call("POST", `/${kind}`, { name: "テスト酒場", slug: "test-sakaba" });
+      const create = await call("POST", `/${kind}`, { name: "ﾃｽﾄ酒場", slug: "test-sakaba-2" });
+      expect(create.status).toBe(400);
+      expect((await create.json()).fieldErrors).toEqual({ name: ["表記の揺れを除くと「テスト酒場」と同じ名前です"] });
+
+      const { item } = await (await call("POST", `/${kind}`, { name: "別の項目", slug: "another" })).json();
+      const rename = await call("PATCH", `/${kind}/${item.id}`, { name: "てすと酒場" });
+      expect(rename.status).toBe(400);
+      expect((await rename.json()).fieldErrors).toEqual({ name: ["表記の揺れを除くと「テスト酒場」と同じ名前です"] });
+    });
+
+    it("自分自身の表記を変える（揺れ違いにする）のは許す", async () => {
+      const { item } = await (await call("POST", `/${kind}`, { name: "テスト酒場", slug: "test-sakaba" })).json();
+      const res = await call("PATCH", `/${kind}/${item.id}`, { name: "ﾃｽﾄ酒場" });
+      expect(res.status).toBe(200);
+      expect((await res.json()).item.name).toBe("ﾃｽﾄ酒場");
+    });
+
+    it("slug は、どの店舗にも使われていない間だけ変えられる", async () => {
+      const { item } = await (await call("POST", `/${kind}`, { name: "打ち間違い", slug: "uchimachigai-typo" })).json();
+      const fixed = await call("PATCH", `/${kind}/${item.id}`, { slug: "uchimachigai" });
+      expect(fixed.status).toBe(200);
+      expect((await fixed.json()).item.slug).toBe("uchimachigai");
+
+      const id = await idOf(kind === "areas" ? areas : genres, slug);
+      await createShop(kind === "areas" ? { name: "店", areaId: id } : { name: "店", genreIds: [id] });
+      const used = await call("PATCH", `/${kind}/${id}`, { slug: "changed" });
+      expect(used.status).toBe(400);
+      expect((await used.json()).fieldErrors).toEqual({
+        slug: ["1 店舗で使われているため slug は変えられません（公開サイトの URL が変わるため）"],
+      });
+    });
+
+    it("slug を別の項目と同じにはできない", async () => {
+      const { item } = await (await call("POST", `/${kind}`, { name: "新しい項目", slug: "new-item" })).json();
+      const res = await call("PATCH", `/${kind}/${item.id}`, { slug });
+      expect(res.status).toBe(400);
+      expect((await res.json()).fieldErrors).toEqual({ slug: [`同じ slug の${label}があります`] });
+    });
+
     it("追加すると末尾に並ぶ", async () => {
       const res = await call("POST", `/${kind}`, { name: "新しい項目", slug: "new-item" });
       expect(res.status).toBe(201);
       const { item } = await res.json();
-      expect(item).toMatchObject({ name: "新しい項目", slug: "new-item", isActive: true, shopCount: 0 });
+      expect(item).toMatchObject({ name: "新しい項目", slug: "new-item", isActive: true, shopCount: 0, publishedShopCount: 0 });
       const { items } = await (await call("GET", `/${kind}`)).json();
       expect(items.at(-1).id).toBe(item.id);
     });
@@ -195,7 +255,15 @@ for (const [kind, label, slug, sample] of [
 describe("選択肢（/masters）", () => {
   it("店舗のフォーム用に、エリア・ジャンルを slug と使っている店舗の数付きで返す", async () => {
     const { areas: areaList, genres: genreList } = await (await call("GET", "/masters")).json();
-    expect(areaList[0]).toEqual({ id: expect.any(Number), name: "東口", slug: "higashiguchi", sortOrder: 10, isActive: true, shopCount: 0 });
+    expect(areaList[0]).toEqual({
+      id: expect.any(Number),
+      name: "東口",
+      slug: "higashiguchi",
+      sortOrder: 10,
+      isActive: true,
+      shopCount: 0,
+      publishedShopCount: 0,
+    });
     expect(genreList).toHaveLength(15);
   });
 });
