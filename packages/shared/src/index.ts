@@ -177,12 +177,8 @@ export const shopMenuSchema = z.object({
     .transform((v) => v ?? null),
 });
 
-/**
- * 店舗の登録・更新の入力。
- * 下書きは店名だけで保存でき、公開時は紹介文・住所・エリア・カラオケの有無・緯度経度が必須（DB の CHECK 制約と同じルール）。
- */
-export const shopInputSchema = z
-  .object({
+/** 店舗の各項目（項目をまたぐチェックは refineShop） */
+const shopFields = z.object({
     name: z
       .string()
       .trim()
@@ -217,44 +213,80 @@ export const shopInputSchema = z
       .transform((v) => v ?? null),
     status: z.enum(SHOP_STATUSES).default("draft"),
     menus: z.array(shopMenuSchema).max(SHOP_LIMITS.menus, `おすすめメニューは${SHOP_LIMITS.menus}件までです`).default([]),
-  })
-  .superRefine((shop, ctx) => {
-    if ((shop.latitude === null) !== (shop.longitude === null)) {
-      ctx.addIssue({ code: "custom", path: ["latitude"], message: "緯度と経度は両方入力してください" });
-    }
-    if (shop.status === "published") {
-      const required = [
-        ["introduction", "公開するには紹介文が必要です"],
-        ["address", "公開するには住所が必要です"],
-        ["areaId", "公開するにはエリアが必要です"],
-      ] as const;
-      for (const [key, message] of required) {
-        if (shop[key] === null) ctx.addIssue({ code: "custom", path: [key], message });
-      }
-      if (shop.hasKaraoke === null) {
-        ctx.addIssue({ code: "custom", path: ["hasKaraoke"], message: "公開するにはカラオケの有無が必要です" });
-      }
-      // 緯度と経度は両方そろっているか両方ないかなので、片方だけ見れば足りる（片方だけのときは上のエラーが出る）
-      if (shop.latitude === null && shop.longitude === null) {
-        ctx.addIssue({ code: "custom", path: ["latitude"], message: "公開するには地図の位置（緯度・経度）が必要です" });
-      }
-    }
+});
 
-    // カラオケの機種（DB の CHECK 制約 shops_karaoke_models_consistent / shops_karaoke_unknown_alone と同じルール）
-    const models = shop.karaokeModels;
-    if (shop.hasKaraoke === true && models.length === 0) {
-      ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "カラオケの機種を選んでください（分からなければ「機種不明」）" });
+/** 店舗の項目をまたぐチェック。下書きは店名だけで保存でき、公開時は必須項目がそろっている（DB の CHECK 制約と同じルール） */
+function refineShop(shop: z.output<typeof shopFields>, ctx: z.RefinementCtx): void {
+  if ((shop.latitude === null) !== (shop.longitude === null)) {
+    ctx.addIssue({ code: "custom", path: ["latitude"], message: "緯度と経度は両方入力してください" });
+  }
+  if (shop.status === "published") {
+    const required = [
+      ["introduction", "公開するには紹介文が必要です"],
+      ["address", "公開するには住所が必要です"],
+      ["areaId", "公開するにはエリアが必要です"],
+    ] as const;
+    for (const [key, message] of required) {
+      if (shop[key] === null) ctx.addIssue({ code: "custom", path: [key], message });
     }
-    if (shop.hasKaraoke !== true && models.length > 0) {
-      ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "カラオケが「あり」のときだけ機種を選べます" });
+    if (shop.hasKaraoke === null) {
+      ctx.addIssue({ code: "custom", path: ["hasKaraoke"], message: "公開するにはカラオケの有無が必要です" });
     }
-    if (models.includes("unknown") && models.length > 1) {
-      ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "「機種不明」はほかの機種と同時に選べません" });
+    // 緯度と経度は両方そろっているか両方ないかなので、片方だけ見れば足りる（片方だけのときは上のエラーが出る）
+    if (shop.latitude === null && shop.longitude === null) {
+      ctx.addIssue({ code: "custom", path: ["latitude"], message: "公開するには地図の位置（緯度・経度）が必要です" });
     }
-  });
+  }
+
+  // カラオケの機種（DB の CHECK 制約 shops_karaoke_models_consistent / shops_karaoke_unknown_alone と同じルール）
+  const models = shop.karaokeModels;
+  if (shop.hasKaraoke === true && models.length === 0) {
+    ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "カラオケの機種を選んでください（分からなければ「機種不明」）" });
+  }
+  if (shop.hasKaraoke !== true && models.length > 0) {
+    ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "カラオケが「あり」のときだけ機種を選べます" });
+  }
+  if (models.includes("unknown") && models.length > 1) {
+    ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "「機種不明」はほかの機種と同時に選べません" });
+  }
+}
+
+/**
+ * 店舗の登録の入力。
+ * 下書きは店名だけで保存でき、公開時は紹介文・住所・エリア・カラオケの有無・緯度経度が必須（DB の CHECK 制約と同じルール）。
+ * 省略した項目は空（null / 空配列）として扱う。
+ */
+export const shopInputSchema = shopFields.superRefine(refineShop);
+
+/** 店舗の項目名（更新で全項目を送っているかの確認に使う） */
+export const SHOP_INPUT_KEYS = Object.keys(shopFields.shape) as (keyof z.input<typeof shopFields>)[];
+
+/**
+ * 店舗の更新（丸ごと入れ替え）の入力。登録と同じルールに加えて、
+ * - 全項目を送る（null や空配列は可、省略は不可）。送り忘れた項目が黙って空で上書きされるのを防ぐ
+ * - 編集を始めたときの更新日時（expectedUpdatedAt）を送る。別の画面で更新されていたら API が 409 を返す
+ */
+export const shopUpdateSchema = z
+  .looseObject({})
+  .superRefine((raw, ctx) => {
+    for (const key of [...SHOP_INPUT_KEYS, "expectedUpdatedAt"]) {
+      if (!(key in raw)) {
+        ctx.addIssue({ code: "custom", path: [key], message: "この項目を送ってください（更新では全項目が必要です）" });
+      }
+    }
+  })
+  .pipe(
+    shopFields
+      .extend({
+        expectedUpdatedAt: z.iso.datetime({ offset: true, error: "更新日時の形式が正しくありません" }),
+      })
+      .superRefine(refineShop),
+  );
 
 /** フォームから送る値 */
 export type ShopInput = z.input<typeof shopInputSchema>;
+/** 更新で送る値（全項目 + 編集を始めたときの更新日時） */
+export type ShopUpdateInput = { [K in keyof ShopInput]-?: ShopInput[K] } & { expectedUpdatedAt: string };
 /** 検証・正規化後の値（API が DB に保存する形） */
 export type ShopData = z.output<typeof shopInputSchema>;
 
@@ -316,4 +348,29 @@ export function buildShopSearchText(shop: {
       "\n",
     ),
   );
+}
+
+// ---------------------------------------------------------------------------
+// 入力エラー
+// ---------------------------------------------------------------------------
+
+/** 項目ごとのエラーメッセージ。キーは項目のパスを "." でつないだもの（例: "menus.0.name"） */
+export type FieldErrors = Record<string, string[]>;
+
+/** API の入力エラーの返り値（400） */
+export type ValidationErrorBody = { error: string; fieldErrors: FieldErrors };
+
+/**
+ * Zod の検証エラーを、項目ごとのエラーメッセージにする。API の 400 応答とフォームの表示で同じ形を使う。
+ * zod-validator が渡す内部のエラー型（$ZodError）も受け取れるよう、使う issues だけを型にしている。
+ */
+export function toFieldErrors(error: {
+  issues: readonly { path: readonly PropertyKey[]; message: string }[];
+}): FieldErrors {
+  const errors: FieldErrors = {};
+  for (const issue of error.issues) {
+    const key = issue.path.map(String).join(".");
+    (errors[key] ??= []).push(issue.message);
+  }
+  return errors;
 }
