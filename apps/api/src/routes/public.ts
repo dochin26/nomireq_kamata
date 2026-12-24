@@ -1,0 +1,35 @@
+import { zValidator } from "@hono/zod-validator";
+import { Hono } from "hono";
+import { z } from "zod";
+import { listLatestPublicShops, listPublicMasters } from "../public/public-shops.js";
+import type { Db } from "../db/client.js";
+
+export const LATEST_SHOPS_LIMIT = { default: 6, max: 24 } as const;
+
+const latestQuery = zValidator(
+  "query",
+  z.object({
+    limit: z.coerce.number().int().min(1).max(LATEST_SHOPS_LIMIT.max).default(LATEST_SHOPS_LIMIT.default),
+    area: z.string().trim().min(1).max(50).optional(),
+  }),
+  (result, c) => {
+    if (!result.success) return c.json({ error: "検索条件が正しくありません" }, 400);
+  },
+);
+
+/** 公開用 API のキャッシュ（店舗を更新してから公開サイトに反映されるまで最大 1 分。DB への問い合わせを減らす） */
+export const PUBLIC_CACHE_CONTROL = "public, max-age=60";
+
+/** 公開サイト向けの API（/api/public 配下。ログイン不要・読み取りのみ） */
+export function createPublicRoutes(db: Db) {
+  return new Hono()
+    .use("*", async (c, next) => {
+      await next();
+      if (c.res.status === 200) c.header("cache-control", PUBLIC_CACHE_CONTROL);
+    })
+    .get("/masters", async (c) => c.json(await listPublicMasters(db), 200))
+    .get("/shops/latest", latestQuery, async (c) => {
+      const { limit, area } = c.req.valid("query");
+      return c.json({ shops: await listLatestPublicShops(db, { limit, areaSlug: area }) }, 200);
+    });
+}

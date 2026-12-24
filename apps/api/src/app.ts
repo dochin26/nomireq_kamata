@@ -13,6 +13,7 @@ import { createAdminAuthRoutes } from "./routes/admin-auth.js";
 import { createAdminMasterRoutes } from "./routes/admin-masters.js";
 import { createAdminShopImageRoutes } from "./routes/admin-shop-images.js";
 import { createAdminShopRoutes } from "./routes/admin-shops.js";
+import { createPublicRoutes } from "./routes/public.js";
 
 export type AppDeps = {
   db: Db;
@@ -112,7 +113,8 @@ export function createApp({ db, env, verifyAccess, storage = null }: AppDeps) {
     .route("/api/admin", createAdminAuthRoutes(db, { secureCookie }))
     .route("/api/admin", createAdminShopRoutes(db, storage))
     .route("/api/admin", createAdminShopImageRoutes(db, storage))
-    .route("/api/admin", createAdminMasterRoutes(db));
+    .route("/api/admin", createAdminMasterRoutes(db))
+    .route("/api/public", createPublicRoutes(db));
 
   return routes;
 }
