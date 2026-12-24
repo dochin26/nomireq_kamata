@@ -57,15 +57,25 @@ export function ShopListPage() {
           <ul className="divide-y divide-stone-200 overflow-hidden rounded-2xl bg-white ring-1 ring-stone-200">
             {shops.data.map((shop) => (
               <li key={shop.id}>
-                <Link to={`/shops/${shop.id}`} className="block px-4 py-3 hover:bg-stone-50">
-                  <div className="flex items-center gap-2">
-                    <StatusBadge status={shop.status} />
-                    <span className="truncate font-medium text-stone-800">{shop.name}</span>
+                <Link to={`/shops/${shop.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-stone-50">
+                  {/* 1 枚目の写真（文字だけだと店を見分けにくいため） */}
+                  <div className="aspect-[4/3] w-20 shrink-0 overflow-hidden rounded-lg bg-stone-100 ring-1 ring-stone-200">
+                    {shop.image ? (
+                      <img src={shop.image.small} alt="" className="h-full w-full object-cover" loading="lazy" />
+                    ) : (
+                      <div className="grid h-full place-items-center text-[10px] text-stone-400">写真なし</div>
+                    )}
                   </div>
-                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-stone-500">
-                    <span>{shop.areaName ?? "エリア未設定"}</span>
-                    <span>{shop.visitedOn ? `訪問済み（${shop.visitedOn}）` : "未訪問"}</span>
-                    <span>更新: {formatDateTime(shop.updatedAt)}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={shop.status} />
+                      <span className="truncate font-medium text-stone-800">{shop.name}</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-stone-500">
+                      <span>{shop.areaName ?? "エリア未設定"}</span>
+                      <span>{shop.visitedOn ? `訪問済み（${shop.visitedOn}）` : "未訪問"}</span>
+                      <span>更新: {formatDateTime(shop.updatedAt)}</span>
+                    </div>
                   </div>
                 </Link>
               </li>

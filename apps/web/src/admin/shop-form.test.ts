@@ -41,6 +41,7 @@ const detail: ShopDetail = {
   visitedOn: "2026-12-20",
   status: "draft",
   menus: [{ name: "餃子", comment: null, price: 400 }],
+  images: [{ id: 1, small: "/img/shops/1/x-s.webp", large: "/img/shops/1/x-l.webp" }],
   firstPublishedAt: null,
   createdAt: "2026-12-24T00:00:00.000Z",
   updatedAt: "2026-12-24T01:00:00.000Z",
@@ -57,7 +58,8 @@ describe("フォームと API の値の変換", () => {
 
   it("フォーム → API → フォームで値が変わらない（空欄は null として送られる）", () => {
     const parsed = shopInputSchema.parse(toShopInput(formFromShop(detail)));
-    const { id: _id, firstPublishedAt: _f, createdAt: _c, updatedAt: _u, ...input } = detail;
+    // 画像は店舗の保存とは別の API で扱うので、店舗の保存では送らない
+    const { id: _id, firstPublishedAt: _f, createdAt: _c, updatedAt: _u, images: _i, ...input } = detail;
     expect(parsed).toEqual(input);
   });
 

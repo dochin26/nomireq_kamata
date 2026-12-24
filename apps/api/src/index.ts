@@ -5,7 +5,8 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { createApp, hostOf } from "./app.js";
 import { createAccessVerifier } from "./auth/cf-access.js";
 import { createDb } from "./db/client.js";
-import { loadEnv } from "./env.js";
+import { loadEnv, s3Configured } from "./env.js";
+import { createS3Storage } from "./storage/object-storage.js";
 
 const env = loadEnv();
 const { db } = createDb(env.DATABASE_URL);
@@ -14,7 +15,24 @@ const verifyAccess =
     ? createAccessVerifier(env.CF_ACCESS_TEAM_DOMAIN, env.CF_ACCESS_AUD)
     : undefined;
 
-const app = createApp({ db, env, verifyAccess });
+// 店舗画像の保存先（本番では必須。開発で未設定なら画像の API は 503 を返す）
+const storage = s3Configured(env)
+  ? createS3Storage({
+      endpoint: env.S3_ENDPOINT,
+      region: env.S3_REGION,
+      bucket: env.S3_BUCKET,
+      accessKeyId: env.S3_ACCESS_KEY_ID,
+      secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+      forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    })
+  : null;
+if (storage && env.NODE_ENV === "development") {
+  // 開発用のストレージには、起動時にバケットを用意する（本番のバケットは別途用意する）
+  await storage.ensureBucket().catch((e) => console.warn("開発用のバケットを用意できませんでした", e));
+}
+if (!storage) console.warn("画像の保存先（S3_*）が設定されていないため、画像のアップロードは使えません");
+
+const app = createApp({ db, env, verifyAccess, storage });
 
 // 本番はビルド済み SPA を Host ごとに出し分ける（開発時は Vite が配信する）
 // 公開用と管理用はビルドを分けており、管理用の JS（/admin-assets/*）は管理用ホストからだけ配信する。
@@ -33,7 +51,7 @@ if (env.NODE_ENV === "production") {
   app.use("/assets/*", (c, next) => (isAdminHost(c.req.header("host")) ? next() : servePublicAssets(c, next)));
   app.use("/admin-assets/*", (c, next) => (isAdminHost(c.req.header("host")) ? serveAdminAssets(c, next) : next()));
   app.get("*", (c) => {
-    if (c.req.path.startsWith("/api/") || c.req.path.startsWith("/assets/") || c.req.path.startsWith("/admin-assets/")) {
+    if (["/api/", "/img/", "/assets/", "/admin-assets/"].some((prefix) => c.req.path.startsWith(prefix))) {
       return c.notFound();
     }
     return c.html(isAdminHost(c.req.header("host")) ? adminHtml : publicHtml);
