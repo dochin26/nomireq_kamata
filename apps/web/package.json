@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@kamata/api": "workspace:*",
+    "@kamata/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.9",
     "hono": "^5.0.5",
     "react": "^19.3.1",
@@ -22,7 +23,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.1.2",
+    "typescript": "catalog:",
     "vite": "^8.4.5"
   }
 }

@@ -1,4 +1,5 @@
 import type { AppType } from "@kamata/api/app";
+import type { LoginInput } from "@kamata/shared";
 import { hc } from "hono/client";
 
 const client = hc<AppType>("/", { init: { credentials: "same-origin" } });
@@ -29,7 +30,7 @@ export async function fetchMe(): Promise<Admin | null> {
   return (await res.json()).admin;
 }
 
-export async function login(input: { email: string; password: string }): Promise<Admin> {
+export async function login(input: LoginInput): Promise<Admin> {
   const res = await admin.login.$post({ json: input });
   if (!res.ok) throw await errorFrom(res);
   return (await res.json()).admin;

@@ -1,3 +1,4 @@
+import { BUDGET_RANGES, SEAT_TYPES, SHOP_STATUSES } from "@kamata/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -68,19 +69,14 @@ export const loginAttempts = pgTable(
 // 店舗
 // ---------------------------------------------------------------------------
 
+// 列挙値は API とフロントで共有する定数（@kamata/shared）から作る。値を変えたらマイグレーションも生成すること
 /** 席タイプ（1 店舗に複数） */
-export const seatType = pgEnum("seat_type", ["standing", "counter", "table"]);
+export const seatType = pgEnum("seat_type", SEAT_TYPES);
 
 /** 予算帯（昼・夜それぞれ） */
-export const budgetRange = pgEnum("budget_range", [
-  "under_1000", // 〜1,000円
-  "1000_2000", // 1,000〜2,000円
-  "2000_3000", // 2,000〜3,000円
-  "3000_5000", // 3,000〜5,000円
-  "over_5000", // 5,000円〜
-]);
+export const budgetRange = pgEnum("budget_range", BUDGET_RANGES);
 
-export const shopStatus = pgEnum("shop_status", ["draft", "published"]);
+export const shopStatus = pgEnum("shop_status", SHOP_STATUSES);
 
 /** エリア（1 店舗に 1 つ） */
 export const areas = pgTable("areas", {

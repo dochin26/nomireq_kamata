@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm --filter @kamata/web build && pnpm --filter @kamata/api build",
-    "test": "pnpm --filter @kamata/api test",
+    "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "db:up": "docker compose -f compose.dev.yaml up -d",
     "db:down": "docker compose -f compose.dev.yaml down",

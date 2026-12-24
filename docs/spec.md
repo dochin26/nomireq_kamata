@@ -22,7 +22,7 @@ app (Hono / Node LTS)
 
 | 層 | 採用 |
 |---|---|
-| モノレポ | pnpm workspace（`apps/api`, `apps/web`。共通の Zod スキーマ用に `packages/shared` を追加予定） |
+| モノレポ | pnpm workspace（`apps/api`, `apps/web`, `packages/shared`）。`packages/shared` は API とフロントで共有する列挙値・表示名・Zod スキーマ。ビルドせず TypeScript のまま参照する（本番の Node も型除去で直接読み込む） |
 | API | Hono, Drizzle ORM, Zod, `@node-rs/argon2` |
 | フロント | Vite, React, React Router, TanStack Query, Tailwind CSS。public / admin の 2 エントリ |
 | 型共有 | Hono RPC (`hc`) |
