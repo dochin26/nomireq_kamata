@@ -128,3 +128,30 @@ export async function deleteMasterItem(kind: MasterKind, id: number): Promise<vo
   const res = await admin[kind][":id"].$delete({ param: { id: String(id) } });
   if (!res.ok) throw await errorFrom(res);
 }
+
+// ---------------------------------------------------------------------------
+// 店舗の画像
+// ---------------------------------------------------------------------------
+
+export type ShopImage = ShopDetail["images"][number];
+
+/** 画像を 1 枚アップロードする（multipart/form-data。追加後のその店舗の画像の一覧を返す） */
+export async function uploadShopImage(shopId: number, file: File): Promise<ShopImage[]> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`/api/admin/shops/${shopId}/images`, { method: "POST", body: form, credentials: "same-origin" });
+  if (!res.ok) throw await errorFrom(res);
+  return ((await res.json()) as { images: ShopImage[] }).images;
+}
+
+export async function reorderShopImages(shopId: number, ids: number[]): Promise<ShopImage[]> {
+  const res = await admin.shops[":id"].images.order.$put({ param: { id: String(shopId) }, json: { ids } });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).images;
+}
+
+export async function deleteShopImage(shopId: number, imageId: number): Promise<ShopImage[]> {
+  const res = await admin.shops[":id"].images[":imageId"].$delete({ param: { id: String(shopId), imageId: String(imageId) } });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).images;
+}

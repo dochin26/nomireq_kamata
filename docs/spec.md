@@ -73,7 +73,12 @@ app (Hono / Node LTS)
     「あり」なら機種が 1 つ以上、それ以外なら機種は空。「機種不明」は単独でのみ選べる（CHECK 制約。共有スキーマも同じルール）
   - URL 列は `http://` / `https://` で始まる値のみ（`javascript:` などによる XSS 対策。API でも検証する）
   - 席タイプ・カラオケの機種の重複は API 側で除く
-- `shop_images`: id, shop_id, object_key, sort_order（1 店舗最大 5 枚）
+- `shop_images`: id, shop_id, object_key, sort_order（1 店舗最大 5 枚。並び順の 1 枚目が一覧のカードに出る）
+  - 画像ファイルは S3 互換のオブジェクトストレージに置く（アプリは S3 API だけで話す。開発は compose.dev.yaml の storage、テストはメモリ上）
+  - object_key は `shops/<店舗ID>/<UUID>`。ファイルは WebP の大（長辺 1600px、`-l.webp`）と小（長辺 600px、`-s.webp`）
+  - 受け付けるのは JPEG・PNG・WebP（中身で判定）、1 枚 10MB まで。撮影時の向きに合わせて回転し、撮影場所などのメタデータは残さない
+  - 配信は `/img/<object_key>-<l|s>.webp`（アップロードごとに URL が変わるので 1 年キャッシュ）
+  - 店舗や画像を削除したら、ストレージのファイルも消す
 - `shop_menus`: id, shop_id, name, comment, price（任意）, sort_order（おすすめメニュー）
 
 ### マスタ初期値
@@ -125,6 +130,9 @@ app (Hono / Node LTS)
 | `PUT /api/admin/shops/:id` | 更新（丸ごと入れ替え。全項目と `expectedUpdatedAt` が必要。別の画面で更新されていたら 409） |
 | `DELETE /api/admin/shops/:id` | 削除（204） |
 | `GET /api/admin/masters` | 選択肢用のエリア・ジャンル（非表示の項目も `isActive: false` で含める。slug、使っている店舗の数、うち公開中の店舗の数付き） |
+| `POST /api/admin/shops/:id/images` | 画像を 1 枚追加（multipart/form-data の file 欄。末尾に並ぶ。5 枚を超えると 409） |
+| `PUT /api/admin/shops/:id/images/order` | 画像の並び順の保存（その店舗の全 ID を新しい順で送る。別の画面で増減していたら 409） |
+| `DELETE /api/admin/shops/:id/images/:imageId` | 画像を 1 枚削除（ストレージのファイルも消す） |
 | `GET/POST /api/admin/areas`・`/genres` | エリア・ジャンルの一覧・追加（名前と slug。末尾に並ぶ） |
 | `PATCH /api/admin/areas/:id`・`/genres/:id` | 名前・slug・表示 / 非表示の変更（slug は店舗に使われていない間だけ） |
 | `PUT /api/admin/areas/order`・`/genres/order` | 並び順の保存（全 ID を新しい順で送る。別の画面で増減していたら 409） |

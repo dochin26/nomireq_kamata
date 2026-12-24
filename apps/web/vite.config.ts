@@ -29,7 +29,8 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss(), adminSpaFallback()],
     server: {
       port: 5173,
-      proxy: { "/api": "http://localhost:8787" },
+      // API と店舗画像（/img）は API サーバーへ中継する
+      proxy: { "/api": "http://localhost:8787", "/img": "http://localhost:8787" },
     },
     build: {
       outDir: isAdmin ? "dist/admin" : "dist/public",

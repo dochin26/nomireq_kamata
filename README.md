@@ -7,7 +7,7 @@
 ```sh
 pnpm install
 cp apps/api/.env.example apps/api/.env
-pnpm db:up          # PostgreSQL 19（127.0.0.1:5433、テスト用 DB kamata_test も作成）
+pnpm db:up          # PostgreSQL 19（127.0.0.1:5433、テスト用 DB kamata_test も作成）と、店舗画像の保存先（S3 互換、127.0.0.1:8333）
 pnpm db:migrate
 pnpm db:seed        # エリア・ジャンルの初期データ（重複はしないが、削除したものは戻るので本番では初回のみ）
 pnpm admin:create   # 管理者アカウントを対話式で作成

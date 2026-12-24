@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AdminEnv } from "../auth/admin-session.js";
 import type { Db } from "../db/client.js";
+import type { ObjectStorage } from "../storage/object-storage.js";
 import { listMasters } from "../masters/admin-masters.js";
 import { deleteAdminShop, getAdminShop, listAdminShops, saveAdminShop } from "../shops/admin-shops.js";
 
@@ -29,7 +30,7 @@ const updateBody = zValidator("json", shopUpdateSchema, (result, c) => {
 });
 
 /** 管理画面の店舗 API（/api/admin 配下）。ログイン確認は app.ts で /api/admin 全体にかけている */
-export function createAdminShopRoutes(db: Db) {
+export function createAdminShopRoutes(db: Db, storage: ObjectStorage | null) {
   return new Hono<AdminEnv>()
     .get("/masters", async (c) => c.json(await listMasters(db), 200))
     .get("/shops", async (c) => c.json({ shops: await listAdminShops(db) }, 200))
@@ -58,7 +59,7 @@ export function createAdminShopRoutes(db: Db) {
       return c.json({ shop: result.shop }, 200);
     })
     .delete("/shops/:id", idParam, async (c) => {
-      const deleted = await deleteAdminShop(db, c.req.valid("param").id);
+      const deleted = await deleteAdminShop(db, storage, c.req.valid("param").id);
       return deleted ? c.body(null, 204) : c.json({ error: NOT_FOUND }, 404);
     });
 }

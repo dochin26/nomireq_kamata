@@ -7,6 +7,14 @@
 import { buildShopSearchText, type FieldErrors, type ShopData } from "@kamata/shared";
 import { asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db, DbExecutor } from "../db/client.js";
+import {
+  deleteFilesQuietly,
+  firstImageByShop,
+  listShopImages,
+  type ShopImage,
+  shopImageKeys,
+} from "../images/shop-images.js";
+import type { ObjectStorage } from "../storage/object-storage.js";
 import { areas, genres, shopGenres, shopMenus, shops } from "../db/schema.js";
 
 /** 一覧に出す項目（当面はページ送りなしで全件を返す。蒲田の店舗数なら数百件の想定） */
@@ -18,11 +26,15 @@ export type AdminShopSummary = {
   visitedOn: string | null;
   firstPublishedAt: string | null;
   updatedAt: string;
+  /** 1 枚目の画像（一覧の見分け用）。なければ null */
+  image: ShopImage | null;
 };
 
 /** 編集画面に渡す項目（入力の形 + API が決める値） */
 export type AdminShopDetail = ShopData & {
   id: number;
+  /** 画像（並び順。画像は店舗の保存とは別の API で登録・並び替え・削除する） */
+  images: ShopImage[];
   firstPublishedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -50,10 +62,12 @@ export async function listAdminShops(db: Db): Promise<AdminShopSummary[]> {
     .from(shops)
     .leftJoin(areas, eq(areas.id, shops.areaId))
     .orderBy(desc(shops.updatedAt), desc(shops.id));
+  const firstImages = await firstImageByShop(db, rows.map((r) => r.id));
   return rows.map((r) => ({
     ...r,
     firstPublishedAt: r.firstPublishedAt?.toISOString() ?? null,
     updatedAt: r.updatedAt.toISOString(),
+    image: firstImages.get(r.id) ?? null,
   }));
 }
 
@@ -96,6 +110,7 @@ export async function getAdminShop(db: DbExecutor, id: number): Promise<AdminSho
     visitedOn: shop.visitedOn,
     status: shop.status,
     menus,
+    images: await listShopImages(db, id),
     firstPublishedAt: shop.firstPublishedAt?.toISOString() ?? null,
     createdAt: shop.createdAt.toISOString(),
     updatedAt: shop.updatedAt.toISOString(),
@@ -166,10 +181,20 @@ export async function saveAdminShop(
   }
 }
 
-/** 店舗を削除する。ジャンルとの紐付け・画像・メニューの行も一緒に消える（画像ファイル本体の削除は #7 で対応） */
-export async function deleteAdminShop(db: Db, id: number): Promise<boolean> {
-  const deleted = await db.delete(shops).where(eq(shops.id, id)).returning({ id: shops.id });
-  return deleted.length > 0;
+/** 店舗を削除する。ジャンルとの紐付け・画像・メニューの行も一緒に消え、画像ファイルもストレージから消す */
+export async function deleteAdminShop(db: Db, storage: ObjectStorage | null, id: number): Promise<boolean> {
+  const keys = await db.transaction(async (tx) => {
+    // 画像の追加も店舗の行をロックするので、削除の途中で画像が増えてファイルだけ残ることはない
+    const [shop] = await tx.select({ id: shops.id }).from(shops).where(eq(shops.id, id)).for("update");
+    if (!shop) return null;
+    const imageKeys = await shopImageKeys(tx, id);
+    await tx.delete(shops).where(eq(shops.id, id));
+    return imageKeys;
+  });
+  if (keys === null) return false;
+  // DB から消した後でファイルを消す（失敗しても店舗の削除は取り消さない）
+  if (storage) await deleteFilesQuietly(storage, keys);
+  return true;
 }
 
 /**

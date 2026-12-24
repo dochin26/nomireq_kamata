@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useHref, useLocation, useNavigate, useParams } from "react-router";
 import { ApiError, createShop, deleteShop, fetchMasters, fetchShop, type Masters, type ShopDetail, updateShop } from "./api";
 import { ShopForm } from "./ShopForm";
+import { ShopImages, ShopImagesPlaceholder } from "./ShopImages";
 import { queryKeys } from "./query-keys";
 import { StatusBadge } from "./ShopListPage";
 import {
@@ -294,6 +295,9 @@ function ShopEditor({ shop, masters, notice = null, onNotice, onDiscardDraft }: 
           )}
         </Notice>
       )}
+
+      {/* 写真は店舗の保存とは別にすぐ反映する。新規登録では店舗を保存してから追加する */}
+      {shop ? <ShopImages shop={shop} /> : <ShopImagesPlaceholder />}
 
       <ShopForm form={form} onChange={setForm} errors={errors} masters={masters} disabled={busy} />
 

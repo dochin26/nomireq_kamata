@@ -428,3 +428,28 @@ export const masterOrderSchema = z.object({
     .min(1)
     .refine((ids) => new Set(ids).size === ids.length, "同じ ID が含まれています"),
 });
+
+// ---------------------------------------------------------------------------
+// 店舗の画像
+// ---------------------------------------------------------------------------
+
+export const IMAGE_LIMITS = {
+  /** 1 店舗あたりの枚数 */
+  perShop: 5,
+  /** アップロードできる 1 枚の大きさ */
+  maxBytes: 10 * 1024 * 1024,
+  /** 受け付ける形式（ファイルの中身で判定する） */
+  types: ["image/jpeg", "image/png", "image/webp"],
+  /** 保存する大きさ（長辺の px）。大は詳細画面、小は一覧のカード用 */
+  largeSize: 1600,
+  smallSize: 600,
+} as const;
+
+/** 画像の並び順（その店舗のすべての画像 ID を新しい順番で送る。1 枚目が一覧のカードに出る） */
+export const shopImageOrderSchema = z.object({
+  ids: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(IMAGE_LIMITS.perShop)
+    .refine((ids) => new Set(ids).size === ids.length, "同じ ID が含まれています"),
+});

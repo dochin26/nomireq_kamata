@@ -149,6 +149,10 @@ describe("環境変数", () => {
     ADMIN_HOST: "kamata-admin.example.com",
     CF_ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.com",
     CF_ACCESS_AUD: "aud",
+    S3_ENDPOINT: "https://storage.example.com",
+    S3_BUCKET: "images",
+    S3_ACCESS_KEY_ID: "key",
+    S3_SECRET_ACCESS_KEY: "secret",
   };
 
   it("本番で必要な設定がそろっていれば起動できる", () => {
@@ -157,6 +161,11 @@ describe("環境変数", () => {
 
   it("本番で ADMIN_HOST がないと起動に失敗する", () => {
     expect(() => loadEnv({ ...prod, ADMIN_HOST: undefined })).toThrow(/ADMIN_HOST/);
+  });
+
+  it("本番で画像の保存先（S3）の設定がないと起動に失敗する", () => {
+    expect(() => loadEnv({ ...prod, S3_BUCKET: undefined })).toThrow(/画像の保存先/);
+    expect(() => loadEnv({ ...prod, S3_SECRET_ACCESS_KEY: undefined })).toThrow(/画像の保存先/);
   });
 
   it("本番で Cloudflare Access の設定がないと起動に失敗する", () => {
