@@ -267,3 +267,27 @@ describe("選択肢（/masters）", () => {
     expect(genreList).toHaveLength(15);
   });
 });
+
+describe("同時に書き込んだとき", () => {
+  // ロックの順番（エリア・ジャンルの表 → その行 → 店舗の行）がそろっていないとデッドロック（40P01）で 500 になる。
+  // 修正前は 4 種類を同時に 40 回走らせると約半数が 500 になった
+  it("並び替え・名前の変更・表示の切り替え・店舗の保存・削除を同時に走らせても 500 にならない", async () => {
+    const shop = await createShop({ name: "店", areaId: await idOf(areas, "higashiguchi"), genreIds: [1, 2, 3] });
+    const statuses: number[] = [];
+    for (let i = 0; i < 15; i++) {
+      const current = (await (await call("GET", `/shops/${shop.id}`)).json()).shop;
+      const { id: _id, firstPublishedAt: _f, createdAt: _c, updatedAt, ...input } = current;
+      const responses = await Promise.all([
+        call("PATCH", "/areas/1", { name: i % 2 ? "東口" : "東口エリア" }),
+        call("PUT", "/areas/order", { ids: [4, 3, 2, 1].sort(() => Math.random() - 0.5) }),
+        call("PATCH", "/areas/1", { isActive: true }),
+        call("PATCH", "/genres/2", { name: i % 2 ? "中華" : "中華料理" }),
+        call("PUT", "/genres/order", { ids: Array.from({ length: 15 }, (_, k) => k + 1).sort(() => Math.random() - 0.5) }),
+        call("PUT", `/shops/${shop.id}`, { ...input, regularHoliday: `日曜${i}`, expectedUpdatedAt: updatedAt }),
+        call("DELETE", "/areas/1"),
+      ]);
+      statuses.push(...responses.map((r) => r.status));
+    }
+    expect(statuses.filter((s) => s >= 500)).toEqual([]);
+  }, 30_000);
+});

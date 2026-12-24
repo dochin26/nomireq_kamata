@@ -118,6 +118,8 @@ export async function saveAdminShop(
 ): Promise<SaveResult> {
   try {
     return await db.transaction(async (tx) => {
+      // ロックの順番をマスタの処理とそろえる: エリア・ジャンルの行（ID 順）→ 店舗の行
+      await lockMastersForShare(tx, data);
       const existing = update === undefined ? undefined : await loadExisting(tx, update.id);
       if (existing === null) return { kind: "not_found" } as const;
       // updated_at はミリ秒まで比べる（JSON で受け渡す ISO 文字列の精度）
@@ -170,6 +172,20 @@ export async function deleteAdminShop(db: Db, id: number): Promise<boolean> {
   return deleted.length > 0;
 }
 
+/**
+ * 店舗が使うエリア・ジャンルの行を FOR SHARE でロックする。
+ * 名前の変更（行の FOR UPDATE → 店舗の search_text の作り直し）とロックの順番をそろえるため、店舗の行より先に取る。
+ * 複数の行は ID 順に取る（並び替えも ID 順に更新する）。
+ */
+async function lockMastersForShare(tx: DbExecutor, data: ShopData): Promise<void> {
+  if (data.areaId !== null) {
+    await tx.select({ id: areas.id }).from(areas).where(eq(areas.id, data.areaId)).for("share");
+  }
+  if (data.genreIds.length > 0) {
+    await tx.select({ id: genres.id }).from(genres).where(inArray(genres.id, data.genreIds)).orderBy(asc(genres.id)).for("share");
+  }
+}
+
 type Existing = {
   id: number;
   areaId: number | null;
@@ -199,8 +215,8 @@ async function checkMasters(
 
   let areaName: string | null = null;
   if (data.areaId !== null) {
-    // 名前の変更（FOR UPDATE）と同時に走っても古い名前で search_text を作らないよう、FOR SHARE で読む
-    const [area] = await tx.select().from(areas).where(eq(areas.id, data.areaId)).for("share");
+    // 行は lockMastersForShare で FOR SHARE 済み（名前の変更と同時に走っても古い名前で search_text を作らない）
+    const [area] = await tx.select().from(areas).where(eq(areas.id, data.areaId));
     if (!area) {
       fieldErrors.areaId = ["選択したエリアが見つかりません"];
     } else if (!area.isActive && existing?.areaId !== area.id) {
@@ -216,8 +232,7 @@ async function checkMasters(
       .select()
       .from(genres)
       .where(inArray(genres.id, data.genreIds))
-      .orderBy(asc(genres.sortOrder), asc(genres.id))
-      .for("share");
+      .orderBy(asc(genres.sortOrder), asc(genres.id));
     const found = new Set(rows.map((g) => g.id));
     const messages: string[] = [];
     if (data.genreIds.some((gid) => !found.has(gid))) messages.push("選択したジャンルが見つかりません");

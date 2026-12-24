@@ -67,6 +67,16 @@ const CONFIG: Record<
 const UNIQUE_VIOLATION = "23505";
 const RESTRICT_VIOLATION = "23001";
 
+/**
+ * ロックの順番（デッドロックを防ぐため、すべての処理でこの順に取る）:
+ *   エリア・ジャンルの表（share row exclusive）→ その行（ID 順）→ 店舗の行（ID 順）
+ * 店舗の保存（shops/admin-shops.ts）も、店舗の行より先にエリア・ジャンルの行を取る。
+ * 表のロック（share row exclusive）は自分自身と衝突するので、同じ種類のマスタへの書き込みは 1 件ずつ順番に進む。
+ */
+async function lockMasterTable(tx: DbExecutor, kind: MasterKind): Promise<void> {
+  await tx.execute(sql`lock table ${CONFIG[kind].table} in share row exclusive mode`);
+}
+
 export type MasterResult =
   | { kind: "ok"; item: MasterItem }
   | { kind: "invalid"; fieldErrors: FieldErrors }
@@ -103,8 +113,8 @@ async function getItem(db: DbExecutor, kind: MasterKind, id: number): Promise<Ma
  */
 async function similarNameErrors(tx: DbExecutor, kind: MasterKind, name: string, exceptId?: number): Promise<FieldErrors | null> {
   const { table, label } = CONFIG[kind];
-  // 同時に追加・変更して揺れ違いの名前が両方入らないよう、表をロックしてから比べる
-  await tx.execute(sql`lock table ${table} in share row exclusive mode`);
+  // 同時に追加・変更して揺れ違いの名前が両方入らないよう、表をロックしてから比べる（取得済みなら何もしない）
+  await lockMasterTable(tx, kind);
   const key = normalizeForSearch(name);
   const rows = await tx.select({ id: table.id, name: table.name }).from(table);
   const same = rows.find((r) => r.id !== exceptId && normalizeForSearch(r.name) === key);
@@ -144,6 +154,8 @@ export async function updateMaster(db: Db, kind: MasterKind, id: number, input: 
   const { table } = CONFIG[kind];
   try {
     return await db.transaction(async (tx) => {
+      // 行の FOR UPDATE より先に表をロックする（並び替えとロックの順番をそろえる）
+      await lockMasterTable(tx, kind);
       const [current] = await tx
         .select({ name: table.name, slug: table.slug })
         .from(table)
@@ -198,7 +210,7 @@ export async function reorderMasters(
   const { table } = CONFIG[kind];
   return db.transaction(async (tx) => {
     // 同時に並び替えたときに食い違わないよう、表全体をロックしてから確かめる
-    await tx.execute(sql`lock table ${table} in share row exclusive mode`);
+    await lockMasterTable(tx, kind);
     const existing = (await tx.select({ id: table.id }).from(table)).map((r) => r.id);
     const sameSet = existing.length === ids.length && existing.every((id) => ids.includes(id));
     if (!sameSet) {
@@ -207,8 +219,10 @@ export async function reorderMasters(
         fieldErrors: { ids: ["ほかの画面で項目が追加・削除されています。再読み込みしてから並び替えてください"] },
       } as const;
     }
-    for (const [i, id] of ids.entries()) {
-      await tx.update(table).set({ sortOrder: (i + 1) * 10 }).where(eq(table.id, id));
+    // 行のロックは ID 順に取る（店舗の保存が ID 順に FOR SHARE で読むのとそろえる）
+    const orderOf = new Map(ids.map((id, i) => [id, (i + 1) * 10]));
+    for (const id of [...ids].sort((a, b) => a - b)) {
+      await tx.update(table).set({ sortOrder: orderOf.get(id)! }).where(eq(table.id, id));
     }
     return { kind: "ok", items: await listMasterItems(tx, kind) } as const;
   });
@@ -223,6 +237,7 @@ export async function deleteMaster(
   const { table, label } = CONFIG[kind];
   try {
     return await db.transaction(async (tx) => {
+      await lockMasterTable(tx, kind);
       const [current] = await tx.select({ name: table.name }).from(table).where(eq(table.id, id)).for("update");
       if (!current) return { kind: "not_found" } as const;
       const count = (await CONFIG[kind].shopIdsUsing(tx, id)).length;

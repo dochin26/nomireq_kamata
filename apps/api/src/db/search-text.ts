@@ -17,7 +17,9 @@ export async function rebuildShopSearchText(db: DbExecutor, shopIds?: readonly n
     .select({ id: shops.id, name: shops.name, introduction: shops.introduction, areaName: areas.name })
     .from(shops)
     .leftJoin(areas, eq(areas.id, shops.areaId))
-    .where(shopIds ? inArray(shops.id, [...shopIds]) : undefined);
+    .where(shopIds ? inArray(shops.id, [...shopIds]) : undefined)
+    // 店舗の行は ID 順に更新する（エリア名とジャンル名の変更が同時に走っても、互いを待たないように）
+    .orderBy(asc(shops.id));
   if (rows.length === 0) return 0;
   const ids = rows.map((r) => r.id);
 
