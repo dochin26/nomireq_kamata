@@ -4,7 +4,9 @@ import {
   loginSchema,
   normalizeForSearch,
   SHOP_LIMITS,
+  SHOP_INPUT_KEYS,
   shopInputSchema,
+  shopUpdateSchema,
   todayInTokyo,
   toFieldErrors,
   toSearchTerms,
@@ -328,5 +330,48 @@ describe("入力エラーの形式", () => {
     expect(errors.name).toEqual(["店名を入力してください"]);
     expect(errors["menus.0.name"]).toEqual(["メニュー名を入力してください"]);
     expect(Object.keys(errors)).toContain("introduction");
+  });
+});
+
+describe("店舗の更新の入力", () => {
+  const allKeys = () => ({
+    ...shopInputSchema.parse({ name: "店" }),
+    expectedUpdatedAt: "2026-12-24T10:00:00.000Z",
+  });
+
+  it("全項目と編集を始めたときの更新日時がそろっていれば通る", () => {
+    const parsed = shopUpdateSchema.parse(allKeys());
+    expect(parsed).toMatchObject({ name: "店", expectedUpdatedAt: "2026-12-24T10:00:00.000Z" });
+  });
+
+  it("送り忘れた項目は、黙って空にせず項目ごとのエラーにする", () => {
+    const { websiteUrl: _w, hasKaraoke: _h, ...rest } = allKeys();
+    const result = shopUpdateSchema.safeParse(rest);
+    expect(result.success).toBe(false);
+    expect(toFieldErrors(result.error!)).toEqual({
+      websiteUrl: ["この項目を送ってください（更新では全項目が必要です）"],
+      hasKaraoke: ["この項目を送ってください（更新では全項目が必要です）"],
+    });
+  });
+
+  it("null は「空にする」として受け付ける", () => {
+    expect(shopUpdateSchema.parse({ ...allKeys(), websiteUrl: null, hasKaraoke: null }).websiteUrl).toBeNull();
+  });
+
+  it("編集を始めたときの更新日時がない・形式が違うとエラー", () => {
+    const { expectedUpdatedAt: _e, ...withoutTime } = allKeys();
+    expect(toFieldErrors(shopUpdateSchema.safeParse(withoutTime).error!)).toHaveProperty("expectedUpdatedAt");
+    expect(toFieldErrors(shopUpdateSchema.safeParse({ ...allKeys(), expectedUpdatedAt: "昨日" }).error!)).toEqual({
+      expectedUpdatedAt: ["更新日時の形式が正しくありません"],
+    });
+  });
+
+  it("登録と同じルール（公開時の必須項目など）で検証する", () => {
+    const errors = toFieldErrors(shopUpdateSchema.safeParse({ ...allKeys(), status: "published" }).error!);
+    expect(Object.keys(errors).sort()).toEqual(["address", "areaId", "hasKaraoke", "introduction", "latitude"]);
+  });
+
+  it("項目名の一覧は、登録の入力の項目と一致する", () => {
+    expect([...SHOP_INPUT_KEYS].sort()).toEqual(Object.keys(shopInputSchema.parse({ name: "店" })).sort());
   });
 });

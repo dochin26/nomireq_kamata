@@ -1,7 +1,7 @@
-import type { ShopInput } from "@kamata/shared";
+import { type ShopInput, shopInputSchema } from "@kamata/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
+import { ADMIN_PUBLIC_PATHS, createApp } from "../src/app.js";
 import { hashPassword } from "../src/auth/password.js";
 import { createDb } from "../src/db/client.js";
 import { admins, areas, genres, shops } from "../src/db/schema.js";
@@ -73,12 +73,42 @@ async function publishable(overrides: Partial<ShopInput> = {}): Promise<ShopInpu
   };
 }
 
+/** 更新: 今の更新日時を取得し、省略した項目を空にした全項目と一緒に送る（画面の保存と同じ形） */
+async function put(id: number, input: ShopInput) {
+  const current = await (await call("GET", `/shops/${id}`)).json();
+  return call("PUT", `/shops/${id}`, {
+    ...shopInputSchema.parse(input),
+    expectedUpdatedAt: current.shop.updatedAt,
+  });
+}
+
 async function searchTextOf(id: number) {
   const [row] = await db.select({ searchText: shops.searchText }).from(shops).where(eq(shops.id, id));
   return row!.searchText;
 }
 
 describe("認証", () => {
+  it("/api/admin 配下のルートは、ログイン不要と明示したもの以外すべて未ログインで 401", async () => {
+    const adminRoutes = app.routes.filter(
+      (r) => r.path.startsWith("/api/admin/") && r.method !== "ALL" && !ADMIN_PUBLIC_PATHS.has(r.path),
+    );
+    // ルートが増えたらここに現れる（店舗 API・選択肢・ログイン中の管理者）
+    expect(adminRoutes.length).toBeGreaterThanOrEqual(7);
+    for (const r of adminRoutes) {
+      const path = r.path.replace(/:[a-zA-Z]+/g, "1");
+      const res = await app.request(path, {
+        method: r.method,
+        headers: { origin: ORIGIN, "content-type": "application/json" },
+        body: r.method === "GET" || r.method === "HEAD" ? undefined : "{}",
+      });
+      expect(res.status, `${r.method} ${r.path}`).toBe(401);
+    }
+  });
+
+  it("ログイン不要と明示しているのはログインとログアウトだけ", () => {
+    expect([...ADMIN_PUBLIC_PATHS].sort()).toEqual(["/api/admin/login", "/api/admin/logout"]);
+  });
+
   it("ログインしていなければ、どの店舗 API も 401", async () => {
     for (const [method, path] of [
       ["GET", "/shops"],
@@ -177,9 +207,8 @@ describe("登録", () => {
 describe("更新", () => {
   it("ジャンルとメニューは送った内容で入れ替わり、search_text も作り直される", async () => {
     const { shop } = await (await call("POST", "/shops", await publishable())).json();
-    const res = await call(
-      "PUT",
-      `/shops/${shop.id}`,
+    const res = await put(
+      shop.id,
       await publishable({ genreIds: [await idOf(genres, "ramen")], menus: [{ name: "醤油ラーメン", comment: "あっさり" }] }),
     );
     expect(res.status).toBe(200);
@@ -193,17 +222,17 @@ describe("更新", () => {
     const { shop } = await (await call("POST", "/shops", await publishable())).json();
     const first = shop.firstPublishedAt;
 
-    const draft = await (await call("PUT", `/shops/${shop.id}`, await publishable({ status: "draft" }))).json();
+    const draft = await (await put(shop.id, await publishable({ status: "draft" }))).json();
     expect(draft.shop).toMatchObject({ status: "draft", firstPublishedAt: first });
 
-    const again = await (await call("PUT", `/shops/${shop.id}`, await publishable())).json();
+    const again = await (await put(shop.id, await publishable())).json();
     expect(again.shop).toMatchObject({ status: "published", firstPublishedAt: first });
   });
 
   it("下書きを初めて公開したときに初公開日時が入る", async () => {
     const { shop } = await (await call("POST", "/shops", { name: "店" })).json();
     expect(shop.firstPublishedAt).toBeNull();
-    const { shop: published } = await (await call("PUT", `/shops/${shop.id}`, await publishable())).json();
+    const { shop: published } = await (await put(shop.id, await publishable())).json();
     expect(published.firstPublishedAt).not.toBeNull();
   });
 
@@ -213,14 +242,42 @@ describe("更新", () => {
     await db.update(areas).set({ isActive: false }).where(eq(areas.slug, "higashiguchi"));
     await db.update(genres).set({ isActive: false }).where(eq(genres.slug, "snack"));
 
-    const res = await call("PUT", `/shops/${shop.id}`, { ...input, name: "名前を変えた店" });
+    const res = await put(shop.id, { ...input, name: "名前を変えた店" });
     expect(res.status).toBe(200);
     expect((await res.json()).shop).toMatchObject({ name: "名前を変えた店", areaId: input.areaId });
   });
 
   it("存在しない店舗は 404", async () => {
-    expect((await call("PUT", "/shops/9999", { name: "店" })).status).toBe(404);
-    expect((await call("PUT", "/shops/abc", { name: "店" })).status).toBe(404);
+    const body = { ...shopInputSchema.parse({ name: "店" }), expectedUpdatedAt: new Date().toISOString() };
+    expect((await call("PUT", "/shops/9999", body)).status).toBe(404);
+    expect((await call("PUT", "/shops/abc", body)).status).toBe(404);
+  });
+
+  it("送り忘れた項目は、黙って空にせず 400 にする", async () => {
+    const { shop } = await (await call("POST", "/shops", await publishable())).json();
+    const { websiteUrl: _w, ...withoutWebsite } = shopInputSchema.parse(await publishable());
+    const res = await call("PUT", `/shops/${shop.id}`, { ...withoutWebsite, expectedUpdatedAt: shop.updatedAt });
+    expect(res.status).toBe(400);
+    expect((await res.json()).fieldErrors).toEqual({
+      websiteUrl: ["この項目を送ってください（更新では全項目が必要です）"],
+    });
+  });
+
+  it("編集を始めた後に別の画面で更新されていたら 409 にし、上書きしない", async () => {
+    const { shop } = await (await call("POST", "/shops", await publishable())).json();
+    const startedAt = shop.updatedAt; // 画面 A で編集を始める
+
+    // 画面 B で先に保存する
+    expect((await put(shop.id, await publishable({ name: "画面 B の変更" }))).status).toBe(200);
+
+    // 画面 A が古い更新日時のまま保存する
+    const res = await call("PUT", `/shops/${shop.id}`, {
+      ...shopInputSchema.parse(await publishable({ name: "画面 A の変更" })),
+      expectedUpdatedAt: startedAt,
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("ほかの画面で更新されています。再読み込みしてから編集してください");
+    expect((await (await call("GET", `/shops/${shop.id}`)).json()).shop.name).toBe("画面 B の変更");
   });
 });
 
@@ -228,7 +285,7 @@ describe("一覧・取得・削除", () => {
   it("一覧には下書きも含め、更新日時の新しい順に並ぶ", async () => {
     const a = (await (await call("POST", "/shops", { name: "下書きの店" })).json()).shop;
     const b = (await (await call("POST", "/shops", await publishable({ name: "公開の店" }))).json()).shop;
-    await call("PUT", `/shops/${a.id}`, { name: "下書きの店（更新）" });
+    await put(a.id, { name: "下書きの店（更新）" });
 
     const { shops: list } = await (await call("GET", "/shops")).json();
     expect(list.map((s: { id: number }) => s.id)).toEqual([a.id, b.id]);

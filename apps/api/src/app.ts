@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
+import { type AdminEnv, createRequireAdmin } from "./auth/admin-session.js";
 import type { AccessVerifier } from "./auth/cf-access.js";
 import type { Db } from "./db/client.js";
 import type { Env } from "./env.js";
@@ -15,13 +16,17 @@ export type AppDeps = {
   verifyAccess?: AccessVerifier;
 };
 
+/** ログインなしで呼べる管理 API。これ以外の /api/admin 配下はすべてログインが必要 */
+export const ADMIN_PUBLIC_PATHS: ReadonlySet<string> = new Set(["/api/admin/login", "/api/admin/logout"]);
+
 export function hostOf(hostHeader: string | undefined): string {
   return (hostHeader ?? "").replace(/:\d+$/, "").toLowerCase();
 }
 
 export function createApp({ db, env, verifyAccess }: AppDeps) {
   const adminHost = env.ADMIN_HOST?.toLowerCase();
-  const app = new Hono();
+  // 管理 API ではログイン確認のミドルウェアが c.get("admin") を設定する
+  const app = new Hono<AdminEnv>();
 
   app.use(
     "*",
@@ -67,10 +72,15 @@ export function createApp({ db, env, verifyAccess }: AppDeps) {
   app.use("/api/*", bodyLimit({ maxSize: 64 * 1024 }));
 
   const secureCookie = env.NODE_ENV === "production";
+
+  // 管理 API は、ログイン不要と明示したものを除いてすべてログインを必須にする（新しい API で書き忘れても安全側に倒れる）
+  const requireAdmin = createRequireAdmin(db, { secureCookie });
+  app.use("/api/admin/*", (c, next) => (ADMIN_PUBLIC_PATHS.has(c.req.path) ? next() : requireAdmin(c, next)));
+
   const routes = app
     .get("/api/health", (c) => c.json({ ok: true }))
     .route("/api/admin", createAdminAuthRoutes(db, { secureCookie }))
-    .route("/api/admin", createAdminShopRoutes(db, { secureCookie }));
+    .route("/api/admin", createAdminShopRoutes(db));
 
   return routes;
 }

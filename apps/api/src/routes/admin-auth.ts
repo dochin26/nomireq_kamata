@@ -5,13 +5,7 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { burnPasswordCheck, verifyPassword } from "../auth/password.js";
 import { acquireLoginLocks, isLockedOut, recordLoginAttempt } from "../auth/rate-limit.js";
-import {
-  ADMIN_SESSION_COOKIE,
-  type AdminEnv,
-  createRequireAdmin,
-  readSessionToken,
-  sessionCookiePrefix,
-} from "../auth/admin-session.js";
+import { ADMIN_SESSION_COOKIE, type AdminEnv, readSessionToken, sessionCookiePrefix } from "../auth/admin-session.js";
 import { createSession, deleteSession, SESSION_TTL_MS } from "../auth/session.js";
 import type { Db } from "../db/client.js";
 import { admins } from "../db/schema.js";
@@ -19,9 +13,12 @@ import { admins } from "../db/schema.js";
 const LOGIN_FAILED = "メールアドレスまたはパスワードが正しくありません";
 const LOCKED_OUT = "ログインの試行回数が上限に達しました。15分ほど時間をおいてから再度お試しください";
 
+/**
+ * 管理者のログイン・ログアウト・ログイン中の管理者の取得（/api/admin 配下）。
+ * /login と /logout 以外のログイン確認は app.ts で /api/admin 全体にかけている。
+ */
 export function createAdminAuthRoutes(db: Db, opts: { secureCookie: boolean }) {
   const prefix = sessionCookiePrefix(opts.secureCookie);
-  const requireAdmin = createRequireAdmin(db, opts);
 
   return new Hono<AdminEnv>()
     .post("/login", zValidator("json", loginSchema, (result, c) => {
@@ -62,7 +59,7 @@ export function createAdminAuthRoutes(db: Db, opts: { secureCookie: boolean }) {
       deleteCookie(c, ADMIN_SESSION_COOKIE, { path: "/", secure: opts.secureCookie, prefix });
       return c.body(null, 204);
     })
-    .get("/me", requireAdmin, (c) => c.json({ admin: c.get("admin") }, 200));
+    .get("/me", (c) => c.json({ admin: c.get("admin") }, 200));
 }
 
 /** Cloudflare 経由なら CF-Connecting-IP、ローカルでは接続元アドレス */

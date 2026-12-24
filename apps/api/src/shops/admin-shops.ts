@@ -9,7 +9,7 @@ import { asc, desc, eq, inArray } from "drizzle-orm";
 import type { Db, DbExecutor } from "../db/client.js";
 import { areas, genres, shopGenres, shopMenus, shops } from "../db/schema.js";
 
-/** 一覧に出す項目 */
+/** 一覧に出す項目（当面はページ送りなしで全件を返す。蒲田の店舗数なら数百件の想定） */
 export type AdminShopSummary = {
   id: number;
   name: string;
@@ -31,7 +31,8 @@ export type AdminShopDetail = ShopData & {
 export type SaveResult =
   | { kind: "ok"; shop: AdminShopDetail }
   | { kind: "invalid"; fieldErrors: FieldErrors }
-  | { kind: "not_found" };
+  | { kind: "not_found" }
+  | { kind: "conflict" };
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -107,12 +108,22 @@ export async function getAdminShop(db: DbExecutor, id: number): Promise<AdminSho
  * - 初公開日時は、初めて公開したときだけ入れる（非公開→再公開では変えない）
  * - 検索用の文字列は保存のたびに作り直す
  * - ジャンルとおすすめメニューは、送られてきた内容で丸ごと入れ替える
+ * - 更新では、編集を始めたときの更新日時（expectedUpdatedAt）が DB の値と違えば保存しない（conflict）。
+ *   2 つの画面で同じ店舗を編集したときに、後から保存したほうが黙って上書きするのを防ぐ
  */
-export async function saveAdminShop(db: Db, data: ShopData, id?: number): Promise<SaveResult> {
+export async function saveAdminShop(
+  db: Db,
+  data: ShopData,
+  update?: { id: number; expectedUpdatedAt: string },
+): Promise<SaveResult> {
   try {
     return await db.transaction(async (tx) => {
-      const existing = id === undefined ? undefined : await loadExisting(tx, id);
+      const existing = update === undefined ? undefined : await loadExisting(tx, update.id);
       if (existing === null) return { kind: "not_found" } as const;
+      // updated_at はミリ秒まで比べる（JSON で受け渡す ISO 文字列の精度）
+      if (existing && existing.updatedAt.getTime() !== new Date(update!.expectedUpdatedAt).getTime()) {
+        return { kind: "conflict" } as const;
+      }
 
       const checked = await checkMasters(tx, data, existing);
       if ("fieldErrors" in checked) return { kind: "invalid", fieldErrors: checked.fieldErrors } as const;
@@ -170,12 +181,18 @@ export async function listMasters(db: Db) {
   return { areas: areaRows, genres: genreRows };
 }
 
-type Existing = { id: number; areaId: number | null; firstPublishedAt: Date | null; genreIds: Set<number> };
+type Existing = {
+  id: number;
+  areaId: number | null;
+  firstPublishedAt: Date | null;
+  updatedAt: Date;
+  genreIds: Set<number>;
+};
 
 async function loadExisting(tx: DbExecutor, id: number): Promise<Existing | null> {
   // 同じ店舗の同時更新で初公開日時などが食い違わないよう、行をロックしてから読む
   const [row] = await tx
-    .select({ id: shops.id, areaId: shops.areaId, firstPublishedAt: shops.firstPublishedAt })
+    .select({ id: shops.id, areaId: shops.areaId, firstPublishedAt: shops.firstPublishedAt, updatedAt: shops.updatedAt })
     .from(shops)
     .where(eq(shops.id, id))
     .for("update");
