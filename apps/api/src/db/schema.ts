@@ -1,4 +1,4 @@
-import { BUDGET_RANGES, SEAT_TYPES, SHOP_STATUSES } from "@kamata/shared";
+import { BUDGET_RANGES, KARAOKE_MODELS, SEAT_TYPES, SHOP_STATUSES } from "@kamata/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -78,6 +78,9 @@ export const budgetRange = pgEnum("budget_range", BUDGET_RANGES);
 
 export const shopStatus = pgEnum("shop_status", SHOP_STATUSES);
 
+/** カラオケの機種（1 店舗に複数。unknown = 機種不明） */
+export const karaokeModel = pgEnum("karaoke_model", KARAOKE_MODELS);
+
 /** エリア（1 店舗に 1 つ） */
 export const areas = pgTable("areas", {
   id: serial("id").primaryKey(),
@@ -118,6 +121,10 @@ export const shops = pgTable(
     areaId: integer("area_id").references(() => areas.id, { onDelete: "restrict" }),
     // 配列なので重複も保存できてしまう。保存前に API 側で一意にすること
     seatTypes: seatType("seat_types").array().notNull().default(sql`'{}'`),
+    /** カラオケの有無。NULL は未確認（下書きのみ）、true はあり、false はなし */
+    hasKaraoke: boolean("has_karaoke"),
+    /** カラオケの機種（あり のときだけ 1 つ以上）。重複は保存前に API 側で除く */
+    karaokeModels: karaokeModel("karaoke_models").array().notNull().default(sql`'{}'`),
     budgetLunch: budgetRange("budget_lunch"),
     budgetDinner: budgetRange("budget_dinner"),
     businessHours: text("business_hours"),
@@ -140,7 +147,7 @@ export const shops = pgTable(
     check("shops_longitude_range", sql`${t.longitude} between -180 and 180`),
     // 緯度と経度は両方そろっているか、両方ないかのどちらか
     check("shops_lat_lng_pair", sql`(${t.latitude} is null) = (${t.longitude} is null)`),
-    // 公開中の店舗は、公開日時・紹介文・住所・エリアがそろっている
+    // 公開中の店舗は、公開日時・紹介文・住所・エリア・カラオケの有無がそろっている
     check(
       "shops_published_fields_required",
       sql`${t.status} <> 'published' or (
@@ -148,7 +155,18 @@ export const shops = pgTable(
         and coalesce(btrim(${t.introduction}), '') <> ''
         and coalesce(btrim(${t.address}), '') <> ''
         and ${t.areaId} is not null
+        and ${t.hasKaraoke} is not null
       )`,
+    ),
+    // カラオケ「あり」なら機種が 1 つ以上、それ以外（なし・未確認）なら機種は空
+    check(
+      "shops_karaoke_models_consistent",
+      sql`(${t.hasKaraoke} is true) = (cardinality(${t.karaokeModels}) > 0)`,
+    ),
+    // 「機種不明」は他の機種と同時に選べない
+    check(
+      "shops_karaoke_unknown_alone",
+      sql`not ('unknown' = any(${t.karaokeModels})) or cardinality(${t.karaokeModels}) = 1`,
     ),
     httpUrlCheck("shops_website_url_http", t.websiteUrl),
     httpUrlCheck("shops_instagram_url_http", t.instagramUrl),

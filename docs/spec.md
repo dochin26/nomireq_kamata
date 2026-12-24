@@ -53,13 +53,16 @@ app (Hono / Node LTS)
 - `areas`: id, name(unique), slug(unique), sort_order（1 店舗 1 エリア。店舗が使っているエリアは削除不可）
 - `genres`: id, name(unique), slug(unique), sort_order ／ `shop_genres`: shop_id, genre_id（複数可。店舗が使っているジャンルは削除不可）
 - `seat_types`（enum）: standing（立ち飲み）, counter（カウンター）, table（テーブル） ／ `shops.seat_types` に複数保持
+- `karaoke_model`（enum）: dam（DAM）, joysound（JOYSOUND）, other（その他）, unknown（機種不明） ／ `shops.karaoke_models` に複数保持
 - `shops`: id, name, introduction, address, latitude, longitude, google_place_id, area_id,
   budget_lunch, budget_dinner（予算帯 enum）, business_hours, regular_holiday（自由入力）,
   website_url, instagram_url, x_url, tabelog_url, visited_on（date、NULL = 未訪問）,
   status（draft / published）, published_at, created_at, updated_at
-  - 下書きは店名だけで保存できる。公開時は published_at・紹介文・住所・エリアが必須（CHECK 制約）
+  - 下書きは店名だけで保存できる。公開時は published_at・紹介文・住所・エリア・カラオケの有無が必須（CHECK 制約）
+  - カラオケ: `has_karaoke`（NULL = 未確認、true = あり、false = なし）と `karaoke_models`。
+    「あり」なら機種が 1 つ以上、それ以外なら機種は空。「機種不明」は単独でのみ選べる（CHECK 制約。共有スキーマも同じルール）
   - URL 列は `http://` / `https://` で始まる値のみ（`javascript:` などによる XSS 対策。API でも検証する）
-  - 席タイプの重複は API 側で除く
+  - 席タイプ・カラオケの機種の重複は API 側で除く
 - `shop_images`: id, shop_id, object_key, sort_order（1 店舗最大 5 枚）
 - `shop_menus`: id, shop_id, name, comment, price（任意）, sort_order（おすすめメニュー）
 
@@ -70,14 +73,15 @@ app (Hono / Node LTS)
 - エリア: 東口 / 西口 / 京急蒲田 / 蓮沼・矢口
 - ジャンル: 餃子, 中華, ラーメン, 居酒屋, 焼肉・ホルモン, 寿司・和食, 洋食, カフェ, バー, スナック, 海鮮, 肉, フレンチ, 焼きとん, 串
 - 席タイプ: 立ち飲み / カウンター / テーブル
+- カラオケの機種: DAM / JOYSOUND / その他 / 機種不明
 - 予算帯（昼・夜それぞれ）: 〜1,000円 / 1,000〜2,000円 / 2,000〜3,000円 / 3,000〜5,000円 / 5,000円〜
 
 ## 5. 画面
 
 ### 公開（ログイン不要）
-- トップ: エリア選択 → ジャンル・席タイプ選択、キーワード検索、新着店舗
+- トップ: エリア選択 → ジャンル・席タイプ・カラオケ選択、キーワード検索、新着店舗
 - 店舗一覧: 絞り込み結果、ページネーション
-- 店舗詳細: 写真、おすすめメニュー、店舗情報、訪問済みバッジ、Google Map
+- 店舗詳細: 写真、おすすめメニュー、店舗情報（カラオケの有無・機種。機種不明は「機種不明」と表示し、未確認なら表示しない）、訪問済みバッジ、Google Map
 
 ### 管理
 - ログイン
@@ -88,6 +92,7 @@ app (Hono / Node LTS)
 
 - エリア: 単一選択（「すべて」あり）
 - ジャンル・席タイプ: 複数選択、各条件内は OR
+- カラオケ: 「あり」で絞り込み。機種（DAM / JOYSOUND / その他）も複数選択でき、機種の中は OR（機種不明の店舗は「あり」でのみヒット）
 - キーワード: 店名・紹介文・おすすめメニュー名の部分一致（ILIKE）
 - 訪問済みのみ: 任意のフィルタ
 - 異なる条件どうしは AND

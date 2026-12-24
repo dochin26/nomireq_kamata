@@ -15,6 +15,13 @@
       "when": 1798024810595,
       "tag": "0001_shops",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798074008431,
+      "tag": "0002_karaoke",
+      "breakpoints": true
     }
   ]
 }
