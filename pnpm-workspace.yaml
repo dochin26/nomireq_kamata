@@ -3,3 +3,9 @@ packages:
   - "packages/*"
 allowBuilds:
   esbuild: true
+# 複数のパッケージで使う依存のバージョンはここで一元管理する（package.json では "catalog:" と書く）。
+# zod は shared で作ったスキーマを api の zValidator に渡すため、必ず同じバージョンにそろえる。
+catalog:
+  zod: ^4.6.7
+  typescript: ^7.1.2
+  vitest: ^5.1.2

@@ -1,9 +1,19 @@
 /**
  * API（apps/api）とフロント（apps/web）で共有する定数・Zod スキーマ。
  *
+ * ■ 読み込み方式
  * ビルドせずに TypeScript のまま参照する（本番の Node も型除去で直接読み込む）。
- * そのため、型注釈以外の TypeScript 固有の構文（enum など）は使わず、
- * 相対 import もしない（必要になったらビルド方式を見直す）。
+ * そのため、型注釈以外の TypeScript 固有の構文（enum など）は使わず、相対 import もしない。
+ * Node は node_modules の中にある .ts には型除去をしない（ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING）。
+ * 今は pnpm のワークスペースが node_modules/@kamata/shared を packages/shared へのシンボリックリンクに
+ * しているので動いている。`pnpm deploy` / `pnpm install --prod` のように依存を node_modules へ
+ * 実ファイルとして複製する配置や、`--preserve-symlinks` での起動をする場合は、shared を tsc で
+ * JS にビルドする方式に切り替えること（CI の起動確認で検知できる）。
+ *
+ * ■ フォームから値を渡すときの注意
+ * 数値の項目（latitude / longitude / areaId / genreIds / menus[].price）は z.number() で受ける。
+ * <input type="number"> の値は文字列なので、フォーム側で valueAsNumber を使い、空欄（NaN）は null に
+ * してから渡すこと。z.coerce.number() は空欄を 0 にしてしまう（価格 0 円・エリア ID 0）ので使わない。
  */
 import { z } from "zod";
 
@@ -54,6 +64,13 @@ export const SHOP_LIMITS = {
   menuPrice: 1_000_000,
 } as const;
 
+/** SNS・グルメサイトの URL 欄で受け付けるドメイン（サブドメインも可） */
+export const SNS_DOMAINS = {
+  instagram: ["instagram.com"],
+  x: ["x.com", "twitter.com"],
+  tabelog: ["tabelog.com"],
+} as const;
+
 // ---------------------------------------------------------------------------
 // 部品
 // ---------------------------------------------------------------------------
@@ -67,22 +84,39 @@ const optionalText = (max: number) =>
     .nullish()
     .transform((v) => (v ? v : null));
 
+/** ホスト名が domain そのものか、そのサブドメインか */
+const isHostOf = (hostname: string, domain: string) => hostname === domain || hostname.endsWith(`.${domain}`);
+
 /**
  * 任意の URL。公開画面でリンクにするため http(s) のみ受け付ける（javascript: などによる XSS 対策）。
- * DB の CHECK 制約（小文字の ^https?://）に合わせ、`URL` で正規化して返す。
+ * 保存するのは入力された文字列のまま（スキームだけ小文字にする）。`new URL().href` で正規化すると
+ * 日本語のドメイン・パスが xn--… や %E3… になって編集欄や画面で読めなくなるため。
+ * スキームを小文字にするのは、DB の CHECK 制約（小文字の ^https?://）に合わせるため。
+ * @param domains 指定したときは、そのドメイン（またはサブドメイン）の URL だけを受け付ける
  */
-const optionalHttpUrl = z
-  .string()
-  .trim()
-  .max(SHOP_LIMITS.url, `${SHOP_LIMITS.url}文字以内で入力してください`)
-  .nullish()
-  .transform((v) => (v ? v : null))
-  .pipe(
-    z
-      .url({ protocol: /^https?$/, error: "http:// または https:// で始まる URL を入力してください" })
-      .transform((v) => new URL(v).href)
-      .nullable(),
-  );
+const optionalHttpUrl = (domains?: { list: readonly string[]; label: string }) =>
+  z
+    .string()
+    .trim()
+    .max(SHOP_LIMITS.url, `${SHOP_LIMITS.url}文字以内で入力してください`)
+    .nullish()
+    .transform((v) => (v ? v : null))
+    .pipe(
+      z
+        .url({ protocol: /^https?$/, error: "http:// または https:// で始まる URL を入力してください" })
+        .refine(
+          (v) => !domains || domains.list.some((d) => isHostOf(new URL(v).hostname, d)),
+          domains ? `${domains.label} の URL を入力してください` : undefined,
+        )
+        .transform((v) => v.replace(/^https?:/i, (scheme) => scheme.toLowerCase()))
+        .nullable(),
+    );
+
+/** 東京の今日の日付（YYYY-MM-DD）。サーバーとブラウザのタイムゾーンに関係なく同じ値にする */
+export function todayInTokyo(now: Date = new Date()): string {
+  // en-CA ロケールは YYYY-MM-DD 形式で日付を返す
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(now);
+}
 
 const id = z.number().int().positive();
 
@@ -151,13 +185,16 @@ export const shopInputSchema = z
     budgetDinner: z.enum(BUDGET_RANGES).nullish().transform((v) => v ?? null),
     businessHours: optionalText(SHOP_LIMITS.freeText),
     regularHoliday: optionalText(SHOP_LIMITS.freeText),
-    websiteUrl: optionalHttpUrl,
-    instagramUrl: optionalHttpUrl,
-    xUrl: optionalHttpUrl,
-    tabelogUrl: optionalHttpUrl,
-    /** 訪問日（YYYY-MM-DD）。null は未訪問 */
+    websiteUrl: optionalHttpUrl(),
+    // SNS・グルメサイトの欄は、そのサービスのドメインだけを受け付ける（貼り間違い防止）
+    instagramUrl: optionalHttpUrl({ list: SNS_DOMAINS.instagram, label: "Instagram" }),
+    xUrl: optionalHttpUrl({ list: SNS_DOMAINS.x, label: "X" }),
+    tabelogUrl: optionalHttpUrl({ list: SNS_DOMAINS.tabelog, label: "食べログ" }),
+    /** 訪問日（YYYY-MM-DD）。null は未訪問。「訪問済み」の意味から、東京の今日以前に限る */
     visitedOn: z.iso
       .date("日付の形式が正しくありません")
+      // YYYY-MM-DD どうしは文字列の比較で日付の前後が判定できる
+      .refine((v) => v <= todayInTokyo(), "訪問日に未来の日付は指定できません")
       .nullish()
       .transform((v) => v ?? null),
     status: z.enum(SHOP_STATUSES).default("draft"),

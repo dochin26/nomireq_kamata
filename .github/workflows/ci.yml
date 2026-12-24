@@ -35,3 +35,21 @@ jobs:
       # テスト用 DB へのマイグレーションは vitest の globalSetup で行う
       - run: pnpm test
       - run: pnpm build
+      # ビルドした API を本番と同じ起動方法で動かし、shared（TypeScript のまま参照）も含めて読み込めるか確かめる
+      - name: Smoke test built API
+        env:
+          NODE_ENV: production
+          PORT: "8799"
+          DATABASE_URL: postgres://kamata:kamata@127.0.0.1:5433/kamata_test
+          ADMIN_ORIGIN: https://admin.example.invalid
+          ADMIN_HOST: admin.example.invalid
+          CF_ACCESS_TEAM_DOMAIN: team.example.invalid
+          CF_ACCESS_AUD: ci-smoke-test
+        run: |
+          node apps/api/dist/index.js &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8799/api/health; then exit 0; fi
+            sleep 1
+          done
+          echo "API が起動しませんでした"
+          exit 1

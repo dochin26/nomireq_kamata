@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loginSchema, SHOP_LIMITS, shopInputSchema, type ShopInput } from "@kamata/shared";
+import { loginSchema, SHOP_LIMITS, shopInputSchema, todayInTokyo, type ShopInput } from "@kamata/shared";
 
 const publishable: ShopInput = {
   name: "テスト酒場",
@@ -66,21 +66,49 @@ describe("店舗の入力", () => {
     expect(errorsOf({ ...publishable, introduction: "  " }).introduction).toEqual(["公開するには紹介文が必要です"]);
   });
 
-  it("URL は http(s) のみ受け付け、正規化して返す", () => {
-    for (const bad of ["javascript:alert(1)", "ftp://example.com", "example.com", "data:text/html,x"]) {
+  it("URL は http(s) のみ受け付ける", () => {
+    for (const bad of ["javascript:alert(1)", "JavaScript:alert(1)", "ftp://example.com", "example.com", "data:text/html,x"]) {
       expect(errorsOf({ name: "店", websiteUrl: bad }).websiteUrl).toBeDefined();
     }
+  });
+
+  it("URL は入力のまま保存し、スキームだけ小文字にする（日本語のドメイン・パスも読める形のまま）", () => {
     const shop = shopInputSchema.parse({
       name: "店",
-      websiteUrl: "HTTPS://Example.com",
+      websiteUrl: "HTTPS://Example.com/Menu",
       instagramUrl: " https://www.instagram.com/kamata ",
       xUrl: "http://x.com/kamata",
     });
     expect(shop).toMatchObject({
-      websiteUrl: "https://example.com/",
+      websiteUrl: "https://Example.com/Menu",
       instagramUrl: "https://www.instagram.com/kamata",
       xUrl: "http://x.com/kamata",
     });
+    expect(shopInputSchema.parse({ name: "店", websiteUrl: "https://例え.jp/パス" }).websiteUrl).toBe(
+      "https://例え.jp/パス",
+    );
+  });
+
+  it("SNS・食べログの欄は、そのサービスのドメインだけを受け付ける", () => {
+    const ok = shopInputSchema.parse({
+      name: "店",
+      instagramUrl: "https://instagram.com/kamata",
+      xUrl: "https://twitter.com/kamata",
+      tabelogUrl: "https://tabelog.com/tokyo/A1315/A131503/",
+    });
+    expect(ok.xUrl).toBe("https://twitter.com/kamata");
+    expect(shopInputSchema.parse({ name: "店", tabelogUrl: "https://s.tabelog.com/tokyo/" }).tabelogUrl).toBeTruthy();
+
+    expect(errorsOf({ name: "店", instagramUrl: "https://tabelog.com/tokyo/" }).instagramUrl).toEqual([
+      "Instagram の URL を入力してください",
+    ]);
+    // 似た名前の別ドメインは通さない
+    for (const bad of ["https://evilinstagram.com/x", "https://instagram.com.example.com/x"]) {
+      expect(errorsOf({ name: "店", instagramUrl: bad }).instagramUrl).toBeDefined();
+    }
+    expect(errorsOf({ name: "店", xUrl: "https://example.com/x" }).xUrl).toEqual(["X の URL を入力してください"]);
+    // 公式サイトの欄はドメインを問わない
+    expect(shopInputSchema.parse({ name: "店", websiteUrl: "https://tabelog.com/x" }).websiteUrl).toBeTruthy();
   });
 
   it("席タイプ・ジャンルの重複は除く", () => {
@@ -112,6 +140,20 @@ describe("店舗の入力", () => {
       latitude: 35.5626,
       longitude: 139.7161,
     });
+  });
+
+  it("訪問日に未来の日付は指定できない（東京の今日までは可）", () => {
+    const today = todayInTokyo();
+    expect(shopInputSchema.parse({ name: "店", visitedOn: today }).visitedOn).toBe(today);
+    expect(errorsOf({ name: "店", visitedOn: "2999-01-01" }).visitedOn).toEqual([
+      "訪問日に未来の日付は指定できません",
+    ]);
+  });
+
+  it("東京の今日の日付は、UTC では前日の時刻でも東京の日付になる", () => {
+    // UTC 2026-12-23 15:30 は東京では 2026-12-24 00:30
+    expect(todayInTokyo(new Date("2026-12-23T15:30:00Z"))).toBe("2026-12-24");
+    expect(todayInTokyo(new Date("2026-12-23T14:59:59Z"))).toBe("2026-12-23");
   });
 
   it("訪問日は YYYY-MM-DD の実在する日付", () => {
