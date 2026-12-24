@@ -18,7 +18,7 @@
 import { z } from "zod";
 
 // ---------------------------------------------------------------------------
-// 列挙値と表示名（DB の enum もここから作る）
+// 列挙値と表示名（DB で許す値を決める CHECK 制約もここから作る）
 // ---------------------------------------------------------------------------
 
 export const SEAT_TYPES = ["standing", "counter", "table"] as const;
@@ -179,7 +179,7 @@ export const shopMenuSchema = z.object({
 
 /**
  * 店舗の登録・更新の入力。
- * 下書きは店名だけで保存でき、公開時は紹介文・住所・エリア・カラオケの有無が必須（DB の CHECK 制約と同じルール）。
+ * 下書きは店名だけで保存でき、公開時は紹介文・住所・エリア・カラオケの有無・緯度経度が必須（DB の CHECK 制約と同じルール）。
  */
 export const shopInputSchema = z
   .object({
@@ -234,6 +234,10 @@ export const shopInputSchema = z
       if (shop.hasKaraoke === null) {
         ctx.addIssue({ code: "custom", path: ["hasKaraoke"], message: "公開するにはカラオケの有無が必要です" });
       }
+      // 緯度と経度は両方そろっているか両方ないかなので、片方だけ見れば足りる（片方だけのときは上のエラーが出る）
+      if (shop.latitude === null && shop.longitude === null) {
+        ctx.addIssue({ code: "custom", path: ["latitude"], message: "公開するには地図の位置（緯度・経度）が必要です" });
+      }
     }
 
     // カラオケの機種（DB の CHECK 制約 shops_karaoke_models_consistent / shops_karaoke_unknown_alone と同じルール）
@@ -253,3 +257,40 @@ export const shopInputSchema = z
 export type ShopInput = z.input<typeof shopInputSchema>;
 /** 検証・正規化後の値（API が DB に保存する形） */
 export type ShopData = z.output<typeof shopInputSchema>;
+
+// ---------------------------------------------------------------------------
+// 検索用の正規化
+// ---------------------------------------------------------------------------
+
+// カタカナ（ァ U+30A1 〜 ヶ U+30F6）。長音「ー」（U+30FC）は対象外
+const KATAKANA = /[ァ-ヶ]/g;
+const HIRAGANA_OFFSET = 0x60;
+
+/**
+ * 検索で表記の揺れを吸収するための正規化。店舗の search_text と検索語の両方に同じ関数を使う。
+ * - NFKC 正規化: 全角英数・記号 → 半角、半角カナ → 全角カナ（ＪＯＹ → JOY、ｶﾗｵｹ → カラオケ）
+ * - 英字を小文字に（JOY → joy）
+ * - カタカナ → ひらがな（ラーメン → らーめん）
+ * - 連続する空白（改行・全角空白を含む）を半角空白 1 つにまとめ、前後の空白を除く
+ */
+export function normalizeForSearch(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(KATAKANA, (c) => String.fromCharCode(c.charCodeAt(0) - HIRAGANA_OFFSET))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * 店舗の検索用文字列（shops.search_text）を作る。店名・紹介文・おすすめメニュー名を対象にする。
+ * 項目をまたいで語がつながって誤ってヒットしないよう、改行で区切ってから正規化する
+ * （正規化で改行は空白になる）。
+ */
+export function buildShopSearchText(shop: {
+  name: string;
+  introduction: string | null;
+  menus: readonly { name: string }[];
+}): string {
+  return normalizeForSearch([shop.name, shop.introduction ?? "", ...shop.menus.map((m) => m.name)].join("\n"));
+}

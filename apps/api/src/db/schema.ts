@@ -69,17 +69,24 @@ export const loginAttempts = pgTable(
 // 店舗
 // ---------------------------------------------------------------------------
 
-// 列挙値は API とフロントで共有する定数（@kamata/shared）から作る。値を変えたらマイグレーションも生成すること
-/** 席タイプ（1 店舗に複数） */
-export const seatType = pgEnum("seat_type", SEAT_TYPES);
-
-/** 予算帯（昼・夜それぞれ） */
-export const budgetRange = pgEnum("budget_range", BUDGET_RANGES);
-
+/**
+ * 値の一覧（席タイプ・予算帯・カラオケの機種）は enum ではなく text と CHECK 制約で持つ。
+ * enum は値を消す・名前を変えるのが難しいため。許す値は API とフロントで共有する定数（@kamata/shared）から作るので、
+ * 定数を変えたらマイグレーションも生成すること。
+ * 下書き / 公開（shop_status）は増減しないので enum のままにする。
+ */
 export const shopStatus = pgEnum("shop_status", SHOP_STATUSES);
 
-/** カラオケの機種（1 店舗に複数。unknown = 機種不明） */
-export const karaokeModel = pgEnum("karaoke_model", KARAOKE_MODELS);
+/** 定数から `ARRAY['a', 'b']::text[]` の SQL を作る（値は定数なので埋め込んでよい） */
+function textArrayLiteral(values: readonly string[]) {
+  return sql.raw(`ARRAY[${values.map((v) => `'${v.replaceAll("'", "''")}'`).join(", ")}]::text[]`);
+}
+/** 列の値が values のどれか（NULL は可） */
+const valueIn = (name: string, column: AnyPgColumn, values: readonly string[]) =>
+  check(name, sql`${column} = any(${textArrayLiteral(values)})`);
+/** 配列の要素がすべて values のどれか（空配列は可。NULL の要素は不可） */
+const valuesIn = (name: string, column: AnyPgColumn, values: readonly string[]) =>
+  check(name, sql`${column} <@ ${textArrayLiteral(values)}`);
 
 /** エリア（1 店舗に 1 つ） */
 export const areas = pgTable("areas", {
@@ -87,6 +94,8 @@ export const areas = pgTable("areas", {
   name: text("name").notNull().unique(),
   slug: text("slug").notNull().unique(),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** false にすると選択肢から隠す（店舗が使っていて削除できない項目にも使う） */
+  isActive: boolean("is_active").notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -97,6 +106,8 @@ export const genres = pgTable("genres", {
   name: text("name").notNull().unique(),
   slug: text("slug").notNull().unique(),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** false にすると選択肢から隠す（店舗が使っていて削除できない項目にも使う） */
+  isActive: boolean("is_active").notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -105,7 +116,7 @@ export const genres = pgTable("genres", {
 const httpUrlCheck = (name: string, column: AnyPgColumn) => check(name, sql`${column} ~ '^https?://'`);
 
 /**
- * 店舗。下書きは店名だけで保存でき、紹介文・住所・エリアは公開時に必須（CHECK 制約で保証）。
+ * 店舗。下書きは店名だけで保存でき、紹介文・住所・エリア・カラオケの有無・緯度経度は公開時に必須（CHECK 制約で保証）。
  */
 export const shops = pgTable(
   "shops",
@@ -120,13 +131,13 @@ export const shops = pgTable(
     // 店舗が使っているエリアは削除させない
     areaId: integer("area_id").references(() => areas.id, { onDelete: "restrict" }),
     // 配列なので重複も保存できてしまう。保存前に API 側で一意にすること
-    seatTypes: seatType("seat_types").array().notNull().default(sql`'{}'`),
+    seatTypes: text("seat_types", { enum: SEAT_TYPES }).array().notNull().default(sql`'{}'`),
     /** カラオケの有無。NULL は未確認（下書きのみ）、true はあり、false はなし */
     hasKaraoke: boolean("has_karaoke"),
     /** カラオケの機種（あり のときだけ 1 つ以上）。重複は保存前に API 側で除く */
-    karaokeModels: karaokeModel("karaoke_models").array().notNull().default(sql`'{}'`),
-    budgetLunch: budgetRange("budget_lunch"),
-    budgetDinner: budgetRange("budget_dinner"),
+    karaokeModels: text("karaoke_models", { enum: KARAOKE_MODELS }).array().notNull().default(sql`'{}'`),
+    budgetLunch: text("budget_lunch", { enum: BUDGET_RANGES }),
+    budgetDinner: text("budget_dinner", { enum: BUDGET_RANGES }),
     businessHours: text("business_hours"),
     regularHoliday: text("regular_holiday"),
     websiteUrl: text("website_url"),
@@ -136,22 +147,33 @@ export const shops = pgTable(
     /** 訪問日。NULL は未訪問 */
     visitedOn: date("visited_on", { mode: "string" }),
     status: shopStatus("status").notNull().default("draft"),
-    publishedAt: timestamp("published_at", { withTimezone: true }),
+    /**
+     * 初めて公開した日時。非公開→再公開では変えない（「新着店舗」はこの新しい順）。
+     * 最終更新日時は updated_at を使う。
+     */
+    firstPublishedAt: timestamp("first_published_at", { withTimezone: true }),
+    /**
+     * 検索用の文字列。店名・紹介文・おすすめメニュー名をつなげて正規化したもの
+     * （@kamata/shared の buildShopSearchText）。保存のたびに API で作り直す。
+     */
+    searchText: text("search_text").notNull().default(""),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("shops_area_id_idx").on(t.areaId),
-    index("shops_status_published_at_idx").on(t.status, t.publishedAt.desc()),
+    index("shops_status_first_published_at_idx").on(t.status, t.firstPublishedAt.desc()),
     check("shops_latitude_range", sql`${t.latitude} between -90 and 90`),
     check("shops_longitude_range", sql`${t.longitude} between -180 and 180`),
     // 緯度と経度は両方そろっているか、両方ないかのどちらか
     check("shops_lat_lng_pair", sql`(${t.latitude} is null) = (${t.longitude} is null)`),
-    // 公開中の店舗は、公開日時・紹介文・住所・エリア・カラオケの有無がそろっている
+    // 公開中の店舗は、初公開日時・紹介文・住所・エリア・カラオケの有無・緯度経度がそろっている
+    // （緯度と経度は shops_lat_lng_pair で両方そろうので、緯度だけ見れば足りる）
     check(
       "shops_published_fields_required",
       sql`${t.status} <> 'published' or (
-        ${t.publishedAt} is not null
+        ${t.firstPublishedAt} is not null
+        and ${t.latitude} is not null
         and coalesce(btrim(${t.introduction}), '') <> ''
         and coalesce(btrim(${t.address}), '') <> ''
         and ${t.areaId} is not null
@@ -172,6 +194,10 @@ export const shops = pgTable(
     httpUrlCheck("shops_instagram_url_http", t.instagramUrl),
     httpUrlCheck("shops_x_url_http", t.xUrl),
     httpUrlCheck("shops_tabelog_url_http", t.tabelogUrl),
+    valuesIn("shops_seat_types_valid", t.seatTypes, SEAT_TYPES),
+    valuesIn("shops_karaoke_models_valid", t.karaokeModels, KARAOKE_MODELS),
+    valueIn("shops_budget_lunch_valid", t.budgetLunch, BUDGET_RANGES),
+    valueIn("shops_budget_dinner_valid", t.budgetDinner, BUDGET_RANGES),
   ],
 );
 

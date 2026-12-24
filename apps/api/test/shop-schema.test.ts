@@ -1,4 +1,11 @@
-import { type KaraokeModel, shopInputSchema } from "@kamata/shared";
+import {
+  BUDGET_RANGES,
+  type BudgetRange,
+  type KaraokeModel,
+  SEAT_TYPES,
+  type SeatType,
+  shopInputSchema,
+} from "@kamata/shared";
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "../src/db/client.js";
@@ -87,7 +94,8 @@ describe("店舗", () => {
       budgetLunch: null,
       status: "draft",
       visitedOn: null,
-      publishedAt: null,
+      firstPublishedAt: null,
+      searchText: "",
     });
   });
 
@@ -123,9 +131,16 @@ describe("店舗", () => {
     expect(shop).toMatchObject({ name: "気になる店", introduction: null, address: null, areaId: null, status: "draft" });
   });
 
-  it("公開中の店舗は、公開日時・紹介文・住所・エリア・カラオケの有無がすべて必須", async () => {
-    const published = { status: "published" as const, publishedAt: new Date(), hasKaraoke: false };
-    expect(await pgErrorCode(insertShop({ status: "published", hasKaraoke: false }))).toBe(CHECK_VIOLATION);
+  it("公開中の店舗は、初公開日時・紹介文・住所・エリア・カラオケの有無・緯度経度がすべて必須", async () => {
+    const published = {
+      status: "published" as const,
+      firstPublishedAt: new Date(),
+      hasKaraoke: false,
+      latitude: 35.5626,
+      longitude: 139.7161,
+    };
+    expect(await pgErrorCode(insertShop({ ...published, firstPublishedAt: null }))).toBe(CHECK_VIOLATION);
+    expect(await pgErrorCode(insertShop({ ...published, latitude: null, longitude: null }))).toBe(CHECK_VIOLATION);
     expect(await pgErrorCode(insertShop({ ...published, introduction: null }))).toBe(CHECK_VIOLATION);
     expect(await pgErrorCode(insertShop({ ...published, introduction: "  " }))).toBe(CHECK_VIOLATION);
     expect(await pgErrorCode(insertShop({ ...published, address: "" }))).toBe(CHECK_VIOLATION);
@@ -174,9 +189,85 @@ describe("店舗", () => {
     const [draft] = await db.insert(shops).values({ name: "気になる店" }).returning();
     const publish = db
       .update(shops)
-      .set({ status: "published", publishedAt: new Date() })
+      .set({ status: "published", firstPublishedAt: new Date() })
       .where(eq(shops.id, draft!.id));
     expect(await pgErrorCode(publish)).toBe(CHECK_VIOLATION);
+  });
+
+  describe("公開時の必須項目", () => {
+    // DB の CHECK 制約と、共有スキーマの公開時チェックが同じ判定をすることを確かめる。
+    // 初公開日時は API が設定するので、DB 側では常に入れて比べる
+    const complete = {
+      name: "テスト酒場",
+      introduction: "紹介文",
+      address: "東京都大田区蒲田5丁目",
+      areaId: 1,
+      hasKaraoke: false,
+      latitude: 35.5626,
+      longitude: 139.7161,
+    };
+    const cases: { label: string; patch: Partial<typeof complete>; ok: boolean }[] = [
+      { label: "すべてそろっている", patch: {}, ok: true },
+      { label: "緯度経度がない", patch: { latitude: undefined, longitude: undefined }, ok: false },
+      { label: "紹介文がない", patch: { introduction: undefined }, ok: false },
+      { label: "住所がない", patch: { address: undefined }, ok: false },
+      { label: "エリアがない", patch: { areaId: undefined }, ok: false },
+      { label: "カラオケの有無が未確認", patch: { hasKaraoke: undefined }, ok: false },
+    ];
+    for (const c of cases) {
+      it(`${c.label}: DB と共有スキーマの判定が一致する（${c.ok ? "公開できる" : "公開できない"}）`, async () => {
+        const input = { ...complete, ...c.patch, status: "published" as const };
+        expect(shopInputSchema.safeParse(input).success).toBe(c.ok);
+
+        const parsed = shopInputSchema.parse({ ...input, status: "draft" }); // 正規化した値で DB に入れる
+        const dbError = await pgErrorCode(
+          db.insert(shops).values({ ...parsed, status: "published", firstPublishedAt: new Date() }),
+        );
+        expect(dbError).toBe(c.ok ? undefined : CHECK_VIOLATION);
+      });
+    }
+  });
+
+  describe("値の一覧（text + CHECK 制約）", () => {
+    const invalid: { label: string; row: Partial<typeof shops.$inferInsert>; input: Record<string, unknown> }[] = [
+      { label: "席タイプ", row: { seatTypes: ["sofa" as SeatType] }, input: { seatTypes: ["sofa"] } },
+      { label: "予算帯（昼）", row: { budgetLunch: "free" as BudgetRange }, input: { budgetLunch: "free" } },
+      { label: "予算帯（夜）", row: { budgetDinner: "free" as BudgetRange }, input: { budgetDinner: "free" } },
+      {
+        label: "カラオケの機種",
+        row: { hasKaraoke: true, karaokeModels: ["uga" as KaraokeModel] },
+        input: { hasKaraoke: true, karaokeModels: ["uga"] },
+      },
+    ];
+    for (const c of invalid) {
+      it(`${c.label}: 定数にない値は DB でも共有スキーマでも拒否される`, async () => {
+        expect(shopInputSchema.safeParse({ name: "店", ...c.input }).success).toBe(false);
+        expect(await pgErrorCode(insertShop(c.row))).toBe(CHECK_VIOLATION);
+      });
+    }
+
+    it("配列に NULL の要素は入れられない", async () => {
+      const row = { seatTypes: sql`ARRAY['counter', NULL]::text[]` as unknown as SeatType[] };
+      expect(await pgErrorCode(insertShop(row))).toBe(CHECK_VIOLATION);
+    });
+
+    it("定数にある値はすべて保存できる", async () => {
+      const shop = await insertShop({
+        seatTypes: [...SEAT_TYPES],
+        budgetLunch: BUDGET_RANGES[0],
+        budgetDinner: BUDGET_RANGES[BUDGET_RANGES.length - 1],
+        hasKaraoke: true,
+        karaokeModels: ["dam", "joysound", "other"],
+      });
+      expect(shop.seatTypes).toEqual([...SEAT_TYPES]);
+    });
+  });
+
+  it("エリア・ジャンルは既定で表示（is_active = true）になる", async () => {
+    const [area] = await db.select().from(areas).limit(1);
+    const [genre] = await db.select().from(genres).limit(1);
+    expect(area!.isActive).toBe(true);
+    expect(genre!.isActive).toBe(true);
   });
 
   it("URL 項目は http(s) のみ受け付ける", async () => {

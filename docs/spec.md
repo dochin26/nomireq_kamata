@@ -50,15 +50,21 @@ app (Hono / Node LTS)
 - `admins`: id, email(unique), password_hash, last_login_at, created_at, updated_at
 - `sessions`: id(token_hash), admin_id, expires_at, created_at
 - `login_attempts`: id, ip, email, succeeded, created_at
-- `areas`: id, name(unique), slug(unique), sort_order（1 店舗 1 エリア。店舗が使っているエリアは削除不可）
-- `genres`: id, name(unique), slug(unique), sort_order ／ `shop_genres`: shop_id, genre_id（複数可。店舗が使っているジャンルは削除不可）
-- `seat_types`（enum）: standing（立ち飲み）, counter（カウンター）, table（テーブル） ／ `shops.seat_types` に複数保持
-- `karaoke_model`（enum）: dam（DAM）, joysound（JOYSOUND）, other（その他）, unknown（機種不明） ／ `shops.karaoke_models` に複数保持
+- `areas`: id, name(unique), slug(unique), sort_order, is_active（1 店舗 1 エリア。店舗が使っているエリアは削除不可）
+- `genres`: id, name(unique), slug(unique), sort_order, is_active ／ `shop_genres`: shop_id, genre_id（複数可。店舗が使っているジャンルは削除不可）
+  - `is_active`（既定 true）を false にすると選択肢から隠す。店舗が使っていて削除できない項目にも使う
+- 値の一覧（席タイプ・予算帯・カラオケの機種）は enum ではなく text（配列は text[]）で持ち、許す値は CHECK 制約で決める。
+  値は `packages/shared` の定数から作る（enum は値を消す・名前を変えるのが難しいため）。下書き / 公開（`shop_status`）だけは増減しないので enum
+  - 席タイプ（`shops.seat_types`、複数）: standing（立ち飲み）, counter（カウンター）, table（テーブル）
+  - カラオケの機種（`shops.karaoke_models`、複数）: dam（DAM）, joysound（JOYSOUND）, other（その他）, unknown（機種不明）
+  - 予算帯（`shops.budget_lunch` / `budget_dinner`）: under_1000, 1000_2000, 2000_3000, 3000_5000, over_5000
 - `shops`: id, name, introduction, address, latitude, longitude, google_place_id, area_id,
-  budget_lunch, budget_dinner（予算帯 enum）, business_hours, regular_holiday（自由入力）,
+  budget_lunch, budget_dinner（予算帯）, business_hours, regular_holiday（自由入力）,
   website_url, instagram_url, x_url, tabelog_url, visited_on（date、NULL = 未訪問）,
-  status（draft / published）, published_at, created_at, updated_at
-  - 下書きは店名だけで保存できる。公開時は published_at・紹介文・住所・エリア・カラオケの有無が必須（CHECK 制約）
+  status（draft / published）, first_published_at, search_text, created_at, updated_at
+  - 下書きは店名だけで保存できる。公開時は first_published_at・紹介文・住所・エリア・カラオケの有無・緯度経度が必須（CHECK 制約。共有スキーマも同じルール）
+  - `first_published_at`: 初めて公開した日時。非公開→再公開では変えない（「新着店舗」はこの新しい順）。最終更新日時は `updated_at`
+  - `search_text`: 店名・紹介文・おすすめメニュー名をつなげて正規化した検索用の文字列（`buildShopSearchText`）。保存のたびに API で作り直す
   - カラオケ: `has_karaoke`（NULL = 未確認、true = あり、false = なし）と `karaoke_models`。
     「あり」なら機種が 1 つ以上、それ以外なら機種は空。「機種不明」は単独でのみ選べる（CHECK 制約。共有スキーマも同じルール）
   - URL 列は `http://` / `https://` で始まる値のみ（`javascript:` などによる XSS 対策。API でも検証する）
@@ -79,14 +85,14 @@ app (Hono / Node LTS)
 ## 5. 画面
 
 ### 公開（ログイン不要）
-- トップ: エリア選択 → ジャンル・席タイプ・カラオケ選択、キーワード検索、新着店舗
+- トップ: エリア選択 → ジャンル・席タイプ・カラオケ選択、キーワード検索、新着店舗（初公開日時の新しい順）
 - 店舗一覧: 絞り込み結果、ページネーション
 - 店舗詳細: 写真、おすすめメニュー、店舗情報（カラオケの有無・機種。機種不明は「機種不明」と表示。公開中の店舗は CHECK 制約で必ず あり / なし が入っており、未確認は下書きのみ）、訪問済みバッジ、Google Map
 
 ### 管理
 - ログイン
 - 店舗一覧（下書き・未訪問を含む）、店舗の登録・編集・削除（Places 補完）
-- ジャンル・エリア管理
+- ジャンル・エリア管理（追加・名前の変更・並び替え・削除・表示 / 非表示）
 
 ## 6. 検索仕様
 
@@ -95,7 +101,9 @@ app (Hono / Node LTS)
 - カラオケ: 「あり」で絞り込み。機種（DAM / JOYSOUND / その他）も複数選択でき、機種の中は OR。
   - 機種不明の店舗は、DAM・JOYSOUND・その他のどれで絞り込んでも結果に含める（その機種が置いてある可能性があるため）
   - 「その他」は固有の区分として扱い、「その他」で絞り込んだときだけ含める（DAM・JOYSOUND の絞り込みには含めない）
-- キーワード: 店名・紹介文・おすすめメニュー名の部分一致（ILIKE）
+- キーワード: 店名・紹介文・おすすめメニュー名の部分一致。`search_text` と検索語の両方を同じ関数（`normalizeForSearch`）で正規化してから比べる
+  - NFKC 正規化（全角英数 → 半角、半角カナ → 全角カナ）、英字の小文字化、カタカナ → ひらがな、空白の統一
+  - 「ラーメン / らーめん / ﾗｰﾒﾝ」「ＪＯＹ / JOY / joy」「ｶﾗｵｹ / カラオケ」などの表記の揺れを吸収する
 - 訪問済みのみ: 任意のフィルタ
 - 異なる条件どうしは AND
 - 公開対象は `status = published` のみ。未訪問の店舗も公開する（「気になる（未訪問）」表示）
