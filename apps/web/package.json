@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && vite build --mode admin",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@kamata/api": "workspace:*",
@@ -24,6 +25,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "catalog:",
-    "vite": "^8.4.5"
+    "vite": "^8.4.5",
+    "vitest": "catalog:"
   }
 }

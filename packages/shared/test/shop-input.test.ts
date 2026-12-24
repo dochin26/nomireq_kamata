@@ -375,3 +375,11 @@ describe("店舗の更新の入力", () => {
     expect([...SHOP_INPUT_KEYS].sort()).toEqual(Object.keys(shopInputSchema.parse({ name: "店" })).sort());
   });
 });
+
+describe("緯度・経度のエラーメッセージ", () => {
+  it("範囲外は日本語のメッセージを返す", () => {
+    const errors = toFieldErrors(shopInputSchema.safeParse({ name: "店", latitude: 91, longitude: 181 }).error!);
+    expect(errors.latitude).toEqual(["緯度は -90〜90 の範囲で入力してください"]);
+    expect(errors.longitude).toEqual(["経度は -180〜180 の範囲で入力してください"]);
+  });
+});

@@ -1,24 +1,39 @@
 import type { AppType } from "@kamata/api/app";
-import type { LoginInput } from "@kamata/shared";
-import { hc } from "hono/client";
+import type { FieldErrors, LoginInput, ShopInput, ShopUpdateInput } from "@kamata/shared";
+import { hc, type InferResponseType } from "hono/client";
 
 const client = hc<AppType>("/", { init: { credentials: "same-origin" } });
 const admin = client.api.admin;
 
 export type Admin = { id: number; email: string };
+export type Masters = InferResponseType<typeof admin.masters.$get, 200>;
+export type MasterItem = Masters["areas"][number];
+export type ShopSummary = InferResponseType<typeof admin.shops.$get, 200>["shops"][number];
+export type ShopDetail = InferResponseType<(typeof admin.shops)[":id"]["$get"], 200>["shop"];
 
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** 入力エラー（400）のときの項目ごとのメッセージ */
+    readonly fieldErrors: FieldErrors = {},
   ) {
     super(message);
+  }
+
+  /** 別の画面で更新されていた（409） */
+  get isConflict() {
+    return this.status === 409;
   }
 }
 
 async function errorFrom(res: Response): Promise<ApiError> {
-  const body = (await res.json().catch(() => null)) as { error?: string } | null;
-  return new ApiError(body?.error ?? "通信に失敗しました。時間をおいて再度お試しください", res.status);
+  const body = (await res.json().catch(() => null)) as { error?: string; fieldErrors?: FieldErrors } | null;
+  return new ApiError(
+    body?.error ?? "通信に失敗しました。時間をおいて再度お試しください",
+    res.status,
+    body?.fieldErrors ?? {},
+  );
 }
 
 /** ログイン中の管理者。未ログインなら null */
@@ -38,5 +53,44 @@ export async function login(input: LoginInput): Promise<Admin> {
 
 export async function logout(): Promise<void> {
   const res = await admin.logout.$post();
+  if (!res.ok) throw await errorFrom(res);
+}
+
+// ---------------------------------------------------------------------------
+// 店舗
+// ---------------------------------------------------------------------------
+
+export async function fetchMasters(): Promise<Masters> {
+  const res = await admin.masters.$get();
+  if (!res.ok) throw await errorFrom(res);
+  return res.json();
+}
+
+export async function fetchShops(): Promise<ShopSummary[]> {
+  const res = await admin.shops.$get();
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).shops;
+}
+
+export async function fetchShop(id: number): Promise<ShopDetail> {
+  const res = await admin.shops[":id"].$get({ param: { id: String(id) } });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).shop;
+}
+
+export async function createShop(input: ShopInput): Promise<ShopDetail> {
+  const res = await admin.shops.$post({ json: input });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).shop;
+}
+
+export async function updateShop(id: number, input: ShopUpdateInput): Promise<ShopDetail> {
+  const res = await admin.shops[":id"].$put({ param: { id: String(id) }, json: input });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).shop;
+}
+
+export async function deleteShop(id: number): Promise<void> {
+  const res = await admin.shops[":id"].$delete({ param: { id: String(id) } });
   if (!res.ok) throw await errorFrom(res);
 }
