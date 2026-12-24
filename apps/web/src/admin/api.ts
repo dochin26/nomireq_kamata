@@ -1,5 +1,5 @@
 import type { AppType } from "@kamata/api/app";
-import type { FieldErrors, LoginInput, ShopInput, ShopUpdateInput } from "@kamata/shared";
+import type { FieldErrors, LoginInput, MasterCreateInput, MasterUpdateInput, ShopInput, ShopUpdateInput } from "@kamata/shared";
 import { hc, type InferResponseType } from "hono/client";
 
 const client = hc<AppType>("/", { init: { credentials: "same-origin" } });
@@ -97,5 +97,34 @@ export async function updateShop(id: number, input: ShopUpdateInput): Promise<Sh
 
 export async function deleteShop(id: number): Promise<void> {
   const res = await admin.shops[":id"].$delete({ param: { id: String(id) } });
+  if (!res.ok) throw await errorFrom(res);
+}
+
+// ---------------------------------------------------------------------------
+// エリア・ジャンル
+// ---------------------------------------------------------------------------
+
+export type MasterKind = "areas" | "genres";
+
+export async function createMasterItem(kind: MasterKind, input: MasterCreateInput): Promise<MasterItem> {
+  const res = await admin[kind].$post({ json: input });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).item;
+}
+
+export async function updateMasterItem(kind: MasterKind, id: number, input: MasterUpdateInput): Promise<MasterItem> {
+  const res = await admin[kind][":id"].$patch({ param: { id: String(id) }, json: input });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).item;
+}
+
+export async function reorderMasterItems(kind: MasterKind, ids: number[]): Promise<MasterItem[]> {
+  const res = await admin[kind].order.$put({ json: { ids } });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).items;
+}
+
+export async function deleteMasterItem(kind: MasterKind, id: number): Promise<void> {
+  const res = await admin[kind][":id"].$delete({ param: { id: String(id) } });
   if (!res.ok) throw await errorFrom(res);
 }

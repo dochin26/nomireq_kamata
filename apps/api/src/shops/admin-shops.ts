@@ -118,6 +118,8 @@ export async function saveAdminShop(
 ): Promise<SaveResult> {
   try {
     return await db.transaction(async (tx) => {
+      // ロックの順番をマスタの処理とそろえる: エリア・ジャンルの行（ID 順）→ 店舗の行
+      await lockMastersForShare(tx, data);
       const existing = update === undefined ? undefined : await loadExisting(tx, update.id);
       if (existing === null) return { kind: "not_found" } as const;
       // updated_at はミリ秒まで比べる（JSON で受け渡す ISO 文字列の精度）
@@ -170,15 +172,18 @@ export async function deleteAdminShop(db: Db, id: number): Promise<boolean> {
   return deleted.length > 0;
 }
 
-/** 選択肢用のエリア・ジャンル（非表示の項目も含める。フォーム側で、選ばれていない非表示の項目を隠す） */
-export async function listMasters(db: Db) {
-  const columns = { id: areas.id, name: areas.name, sortOrder: areas.sortOrder, isActive: areas.isActive };
-  const areaRows = await db.select(columns).from(areas).orderBy(asc(areas.sortOrder), asc(areas.id));
-  const genreRows = await db
-    .select({ id: genres.id, name: genres.name, sortOrder: genres.sortOrder, isActive: genres.isActive })
-    .from(genres)
-    .orderBy(asc(genres.sortOrder), asc(genres.id));
-  return { areas: areaRows, genres: genreRows };
+/**
+ * 店舗が使うエリア・ジャンルの行を FOR SHARE でロックする。
+ * 名前の変更（行の FOR UPDATE → 店舗の search_text の作り直し）とロックの順番をそろえるため、店舗の行より先に取る。
+ * 複数の行は ID 順に取る（並び替えも ID 順に更新する）。
+ */
+async function lockMastersForShare(tx: DbExecutor, data: ShopData): Promise<void> {
+  if (data.areaId !== null) {
+    await tx.select({ id: areas.id }).from(areas).where(eq(areas.id, data.areaId)).for("share");
+  }
+  if (data.genreIds.length > 0) {
+    await tx.select({ id: genres.id }).from(genres).where(inArray(genres.id, data.genreIds)).orderBy(asc(genres.id)).for("share");
+  }
 }
 
 type Existing = {
@@ -210,6 +215,7 @@ async function checkMasters(
 
   let areaName: string | null = null;
   if (data.areaId !== null) {
+    // 行は lockMastersForShare で FOR SHARE 済み（名前の変更と同時に走っても古い名前で search_text を作らない）
     const [area] = await tx.select().from(areas).where(eq(areas.id, data.areaId));
     if (!area) {
       fieldErrors.areaId = ["選択したエリアが見つかりません"];

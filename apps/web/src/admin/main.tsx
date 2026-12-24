@@ -6,6 +6,7 @@ import "../index.css";
 import { AdminLayout } from "./AdminLayout";
 import { RequireAdmin } from "./auth";
 import { LoginPage } from "./LoginPage";
+import { MastersPage } from "./MastersPage";
 import { ShopEditPage, ShopNewPage } from "./ShopEditPage";
 import { ShopListPage } from "./ShopListPage";
 
@@ -26,6 +27,7 @@ const router = createBrowserRouter(
             { path: "/", element: <ShopListPage /> },
             { path: "/shops/new", element: <ShopNewPage /> },
             { path: "/shops/:id", element: <ShopEditPage /> },
+            { path: "/masters", element: <MastersPage /> },
           ],
         },
       ],
