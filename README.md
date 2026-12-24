@@ -14,6 +14,8 @@ pnpm admin:create   # 管理者アカウントを対話式で作成
 pnpm dev            # API: http://localhost:8787 / Web: http://localhost:5173
 ```
 
+- 検索の正規化のルール（`packages/shared` の `normalizeForSearch` / `buildShopSearchText`）を変えたときは、`pnpm db:reindex-search` で全店舗の検索用の文字列を作り直す
+
 - 公開サイト: http://localhost:5173/
 - 管理画面: http://localhost:5173/admin/ （本番は `kamata-admin.<ドメイン>` の直下）
 

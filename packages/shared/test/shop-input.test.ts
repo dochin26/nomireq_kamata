@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { loginSchema, SHOP_LIMITS, shopInputSchema, todayInTokyo, type ShopInput } from "@kamata/shared";
+import {
+  buildShopSearchText,
+  loginSchema,
+  normalizeForSearch,
+  SHOP_LIMITS,
+  shopInputSchema,
+  todayInTokyo,
+  toSearchTerms,
+  type ShopInput,
+} from "@kamata/shared";
 
 const publishable: ShopInput = {
   name: "テスト酒場",
@@ -7,6 +16,8 @@ const publishable: ShopInput = {
   address: "東京都大田区蒲田5丁目",
   areaId: 1,
   hasKaraoke: false,
+  latitude: 35.5626,
+  longitude: 139.7161,
   status: "published",
 };
 
@@ -59,14 +70,20 @@ describe("店舗の入力", () => {
     expect(shop).toMatchObject({ introduction: null, websiteUrl: null, businessHours: null });
   });
 
-  it("公開には紹介文・住所・エリア・カラオケの有無が必要", () => {
+  it("公開には紹介文・住所・エリア・カラオケの有無・緯度経度が必要", () => {
     expect(shopInputSchema.safeParse(publishable).success).toBe(true);
     expect(Object.keys(errorsOf({ name: "店", status: "published" })).sort()).toEqual([
       "address",
       "areaId",
       "hasKaraoke",
       "introduction",
+      "latitude",
     ]);
+    expect(errorsOf({ ...publishable, latitude: null, longitude: null }).latitude).toEqual([
+      "公開するには地図の位置（緯度・経度）が必要です",
+    ]);
+    // 片方だけのときは「両方入力してください」だけを出す（公開時の必須エラーと二重にしない）
+    expect(errorsOf({ ...publishable, longitude: null }).latitude).toEqual(["緯度と経度は両方入力してください"]);
     expect(errorsOf({ ...publishable, introduction: "  " }).introduction).toEqual(["公開するには紹介文が必要です"]);
     expect(errorsOf({ ...publishable, hasKaraoke: null }).hasKaraoke).toEqual(["公開するにはカラオケの有無が必要です"]);
   });
@@ -220,6 +237,70 @@ describe("店舗の入力", () => {
     expect(shopInputSchema.parse({ name: "店", menus: [{ name: "餃子" }] }).menus).toEqual([
       { name: "餃子", comment: null, price: null },
     ]);
+  });
+});
+
+describe("検索用の正規化", () => {
+  it("ひらがな / カタカナ（全角・半角）の揺れが同じ文字列になる", () => {
+    const expected = normalizeForSearch("らーめん");
+    expect(normalizeForSearch("ラーメン")).toBe(expected);
+    expect(normalizeForSearch("ﾗｰﾒﾝ")).toBe(expected);
+    expect(normalizeForSearch("カラオケ")).toBe(normalizeForSearch("ｶﾗｵｹ"));
+    expect(normalizeForSearch("ｶﾗｵｹ")).toBe("からおけ");
+  });
+
+  it("全角 / 半角の英数字と大文字・小文字の揺れが同じ文字列になる", () => {
+    expect(normalizeForSearch("ＪＯＹ")).toBe("joy");
+    expect(normalizeForSearch("JOYSOUND")).toBe(normalizeForSearch("ｊｏｙｓｏｕｎｄ"));
+    expect(normalizeForSearch("ＤＡＭ ２台")).toBe("dam 2台");
+  });
+
+  it("濁点・半濁点付きの半角カナや「ヴ」も正しく変換する", () => {
+    expect(normalizeForSearch("ｷﾞｮｳｻﾞ")).toBe("ぎょうざ");
+    expect(normalizeForSearch("ﾊﾟｽﾀ")).toBe("ぱすた");
+    expect(normalizeForSearch("ヴィーガン")).toBe("ゔぃーがん");
+  });
+
+  it("連続する空白・改行・全角空白は半角空白 1 つにまとめ、前後は除く", () => {
+    expect(normalizeForSearch("  焼き\n\nとん　串  ")).toBe("焼き とん 串");
+  });
+
+  it("漢字・記号はそのまま残す", () => {
+    expect(normalizeForSearch("羽根つき餃子・生ビール！")).toBe("羽根つき餃子・生びーる!");
+  });
+
+  it("店舗の検索用文字列は、店名・紹介文・エリア名・ジャンル名・おすすめメニュー名をつなげて正規化する", () => {
+    const text = buildShopSearchText({
+      name: "蒲田ﾗｰﾒﾝ",
+      introduction: "ＪＯＹＳＯＵＮＤあり",
+      areaName: "東口",
+      genreNames: ["中華", "スナック"],
+      menus: [{ name: "羽根つき餃子" }, { name: "ハイボール" }],
+    });
+    expect(text).toBe("蒲田らーめん joysoundあり 東口 中華 すなっく 羽根つき餃子 はいぼーる");
+    expect(text.includes(normalizeForSearch("ラーメン"))).toBe(true);
+    expect(text.includes(normalizeForSearch("ﾊｲﾎﾞｰﾙ"))).toBe(true);
+    // ジャンル名でも当たる
+    expect(text.includes(normalizeForSearch("ｽﾅｯｸ"))).toBe(true);
+  });
+
+  it("紹介文・エリア・ジャンル・メニューが空でも作れる", () => {
+    expect(buildShopSearchText({ name: "店", introduction: null, areaName: null, genreNames: [], menus: [] })).toBe("店");
+  });
+});
+
+describe("検索語の分割", () => {
+  it("正規化したうえで空白区切りの語に分け、重複は除く", () => {
+    expect(toSearchTerms("  ラーメン　餃子  ﾗｰﾒﾝ ")).toEqual(["らーめん", "餃子"]);
+  });
+
+  it("空・空白だけなら語はない", () => {
+    expect(toSearchTerms("")).toEqual([]);
+    expect(toSearchTerms(" 　\n")).toEqual([]);
+  });
+
+  it("% や _ は語の一部としてそのまま残す（SQL でのエスケープは呼び出し側で行う）", () => {
+    expect(toSearchTerms("100% 生_ビール")).toEqual(["100%", "生_びーる"]);
   });
 });
 
