@@ -9,6 +9,7 @@ import type { Env } from "./env.js";
 import { createAdminAuthRoutes } from "./routes/admin-auth.js";
 import { createAdminMasterRoutes } from "./routes/admin-masters.js";
 import { createAdminShopRoutes } from "./routes/admin-shops.js";
+import { createPublicRoutes } from "./routes/public.js";
 
 export type AppDeps = {
   db: Db;
@@ -82,7 +83,8 @@ export function createApp({ db, env, verifyAccess }: AppDeps) {
     .get("/api/health", (c) => c.json({ ok: true }))
     .route("/api/admin", createAdminAuthRoutes(db, { secureCookie }))
     .route("/api/admin", createAdminShopRoutes(db))
-    .route("/api/admin", createAdminMasterRoutes(db));
+    .route("/api/admin", createAdminMasterRoutes(db))
+    .route("/api/public", createPublicRoutes(db));
 
   return routes;
 }

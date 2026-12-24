@@ -5,10 +5,11 @@
 import { type FieldErrors, type MasterCreateInput, type MasterUpdateInput, normalizeForSearch } from "@kamata/shared";
 import { asc, eq, sql } from "drizzle-orm";
 import type { Db, DbExecutor } from "../db/client.js";
-import { areas, genres, shopGenres, shops } from "../db/schema.js";
+import { shopGenres, shops } from "../db/schema.js";
+import { MASTER_TABLES, type MasterKind, type MasterTable, publishedShopCountSql, shopCountSql } from "./master-counts.js";
 import { rebuildShopSearchText } from "../db/search-text.js";
 
-export type MasterKind = "areas" | "genres";
+export type { MasterKind } from "./master-counts.js";
 
 export type MasterItem = {
   id: number;
@@ -22,43 +23,24 @@ export type MasterItem = {
   publishedShopCount: number;
 };
 
-// genres は areas と同じ列の構成なので、同じ型として扱う
-type MasterTable = typeof areas;
-
 const CONFIG: Record<
   MasterKind,
   {
     table: MasterTable;
     label: string;
-    /**
-     * この項目を使っている店舗の数を数える SQL（一覧の shopCount）。
-     * Drizzle は単一テーブルの select の中で列をテーブル名なし（"id"）で書き出すため、
-     * サブクエリでは外側の列と取り違えないよう、テーブル名付きで書く。
-     * 文字列で書いているのでテーブル名・列名を変えても型チェックでは気づけないが、
-     * 「使っていない項目は 0 件」のテスト（admin-masters.test.ts）で気づける。
-     */
-    countSql: () => ReturnType<typeof sql<number>>;
-    /** この項目を使っている公開中の店舗の数を数える SQL（publishedShopCount）。書き方の注意は countSql と同じ */
-    publishedCountSql: () => ReturnType<typeof sql<number>>;
     /** この項目を使っている店舗の ID */
     shopIdsUsing: (tx: DbExecutor, id: number) => Promise<number[]>;
   }
 > = {
   areas: {
-    table: areas,
+    table: MASTER_TABLES.areas,
     label: "エリア",
-    countSql: () => sql<number>`(select count(*)::int from "shops" where "shops"."area_id" = "areas"."id")`,
-    publishedCountSql: () =>
-      sql<number>`(select count(*)::int from "shops" where "shops"."area_id" = "areas"."id" and "shops"."status" = 'published')`,
     shopIdsUsing: async (tx, id) =>
       (await tx.select({ id: shops.id }).from(shops).where(eq(shops.areaId, id))).map((r) => r.id),
   },
   genres: {
-    table: genres as unknown as MasterTable,
+    table: MASTER_TABLES.genres,
     label: "ジャンル",
-    countSql: () => sql<number>`(select count(*)::int from "shop_genres" where "shop_genres"."genre_id" = "genres"."id")`,
-    publishedCountSql: () =>
-      sql<number>`(select count(*)::int from "shop_genres" join "shops" on "shops"."id" = "shop_genres"."shop_id" where "shop_genres"."genre_id" = "genres"."id" and "shops"."status" = 'published')`,
     shopIdsUsing: async (tx, id) =>
       (await tx.select({ id: shopGenres.shopId }).from(shopGenres).where(eq(shopGenres.genreId, id))).map((r) => r.id),
   },
@@ -84,7 +66,7 @@ export type MasterResult =
 
 /** 一覧（並び順。非表示の項目も含める）。店舗の選択肢と、エリア・ジャンルの管理画面の両方で使う */
 export async function listMasterItems(db: DbExecutor, kind: MasterKind): Promise<MasterItem[]> {
-  const { table, countSql, publishedCountSql } = CONFIG[kind];
+  const { table } = CONFIG[kind];
   return db
     .select({
       id: table.id,
@@ -92,8 +74,8 @@ export async function listMasterItems(db: DbExecutor, kind: MasterKind): Promise
       slug: table.slug,
       sortOrder: table.sortOrder,
       isActive: table.isActive,
-      shopCount: countSql(),
-      publishedShopCount: publishedCountSql(),
+      shopCount: shopCountSql(kind),
+      publishedShopCount: publishedShopCountSql(kind),
     })
     .from(table)
     .orderBy(asc(table.sortOrder), asc(table.id));
