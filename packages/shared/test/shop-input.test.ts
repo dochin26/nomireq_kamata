@@ -6,6 +6,7 @@ import {
   SHOP_LIMITS,
   shopInputSchema,
   todayInTokyo,
+  toFieldErrors,
   toSearchTerms,
   type ShopInput,
 } from "@kamata/shared";
@@ -316,5 +317,16 @@ describe("ログインの入力", () => {
       "メールアドレスの形式が正しくありません",
       "パスワードを入力してください",
     ]);
+  });
+});
+
+describe("入力エラーの形式", () => {
+  it("項目ごとのメッセージに、パスを . でつないだキーでまとめる", () => {
+    const result = shopInputSchema.safeParse({ name: "", menus: [{ name: "" }], status: "published" });
+    expect(result.success).toBe(false);
+    const errors = toFieldErrors(result.error!);
+    expect(errors.name).toEqual(["店名を入力してください"]);
+    expect(errors["menus.0.name"]).toEqual(["メニュー名を入力してください"]);
+    expect(Object.keys(errors)).toContain("introduction");
   });
 });

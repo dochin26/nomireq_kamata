@@ -2,34 +2,26 @@ import { zValidator } from "@hono/zod-validator";
 import { loginSchema } from "@kamata/shared";
 import { eq } from "drizzle-orm";
 import { Hono, type Context } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { createMiddleware } from "hono/factory";
+import { deleteCookie, setCookie } from "hono/cookie";
 import { burnPasswordCheck, verifyPassword } from "../auth/password.js";
 import { acquireLoginLocks, isLockedOut, recordLoginAttempt } from "../auth/rate-limit.js";
-import { createSession, deleteSession, findSessionAdmin, SESSION_TTL_MS, type SessionAdmin } from "../auth/session.js";
+import {
+  ADMIN_SESSION_COOKIE,
+  type AdminEnv,
+  createRequireAdmin,
+  readSessionToken,
+  sessionCookiePrefix,
+} from "../auth/admin-session.js";
+import { createSession, deleteSession, SESSION_TTL_MS } from "../auth/session.js";
 import type { Db } from "../db/client.js";
 import { admins } from "../db/schema.js";
-
-export type AdminEnv = { Variables: { admin: SessionAdmin } };
-
-const COOKIE_NAME = "kamata_admin_session";
 
 const LOGIN_FAILED = "メールアドレスまたはパスワードが正しくありません";
 const LOCKED_OUT = "ログインの試行回数が上限に達しました。15分ほど時間をおいてから再度お試しください";
 
 export function createAdminAuthRoutes(db: Db, opts: { secureCookie: boolean }) {
-  // 本番は __Host- 接頭辞（Secure 必須・Path=/・Domain 指定なし）
-  const prefix = opts.secureCookie ? ("host" as const) : undefined;
-
-  const readToken = (c: Context) => getCookie(c, COOKIE_NAME, prefix);
-
-  const requireAdmin = createMiddleware<AdminEnv>(async (c, next) => {
-    const token = readToken(c);
-    const admin = token ? await findSessionAdmin(db, token) : null;
-    if (!admin) return c.json({ error: "ログインが必要です" }, 401);
-    c.set("admin", admin);
-    await next();
-  });
+  const prefix = sessionCookiePrefix(opts.secureCookie);
+  const requireAdmin = createRequireAdmin(db, opts);
 
   return new Hono<AdminEnv>()
     .post("/login", zValidator("json", loginSchema, (result, c) => {
@@ -54,7 +46,7 @@ export function createAdminAuthRoutes(db: Db, opts: { secureCookie: boolean }) {
 
       const { token } = await createSession(db, admin.id);
       await db.update(admins).set({ lastLoginAt: new Date() }).where(eq(admins.id, admin.id));
-      setCookie(c, COOKIE_NAME, token, {
+      setCookie(c, ADMIN_SESSION_COOKIE, token, {
         httpOnly: true,
         secure: opts.secureCookie,
         sameSite: "Strict",
@@ -65,9 +57,9 @@ export function createAdminAuthRoutes(db: Db, opts: { secureCookie: boolean }) {
       return c.json({ admin: { id: admin.id, email: admin.email } }, 200);
     })
     .post("/logout", async (c) => {
-      const token = readToken(c);
+      const token = readSessionToken(c, opts.secureCookie);
       if (token) await deleteSession(db, token);
-      deleteCookie(c, COOKIE_NAME, { path: "/", secure: opts.secureCookie, prefix });
+      deleteCookie(c, ADMIN_SESSION_COOKIE, { path: "/", secure: opts.secureCookie, prefix });
       return c.body(null, 204);
     })
     .get("/me", requireAdmin, (c) => c.json({ admin: c.get("admin") }, 200));

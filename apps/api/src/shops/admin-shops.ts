@@ -1,0 +1,229 @@
+/**
+ * 管理画面の店舗の一覧・取得・保存・削除。
+ * 入力の形式（必須項目・値の一覧・URL など）は共有スキーマ（shopInputSchema）で検証済みの前提で、
+ * ここでは DB を見ないと分からない確認（エリア・ジャンルの存在と表示 / 非表示）と、
+ * 保存時に API が決める値（初公開日時・検索用の文字列）を扱う。
+ */
+import { buildShopSearchText, type FieldErrors, type ShopData } from "@kamata/shared";
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import type { Db, DbExecutor } from "../db/client.js";
+import { areas, genres, shopGenres, shopMenus, shops } from "../db/schema.js";
+
+/** 一覧に出す項目 */
+export type AdminShopSummary = {
+  id: number;
+  name: string;
+  status: ShopData["status"];
+  areaName: string | null;
+  visitedOn: string | null;
+  firstPublishedAt: string | null;
+  updatedAt: string;
+};
+
+/** 編集画面に渡す項目（入力の形 + API が決める値） */
+export type AdminShopDetail = ShopData & {
+  id: number;
+  firstPublishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SaveResult =
+  | { kind: "ok"; shop: AdminShopDetail }
+  | { kind: "invalid"; fieldErrors: FieldErrors }
+  | { kind: "not_found" };
+
+const UNIQUE_VIOLATION = "23505";
+
+export async function listAdminShops(db: Db): Promise<AdminShopSummary[]> {
+  const rows = await db
+    .select({
+      id: shops.id,
+      name: shops.name,
+      status: shops.status,
+      areaName: areas.name,
+      visitedOn: shops.visitedOn,
+      firstPublishedAt: shops.firstPublishedAt,
+      updatedAt: shops.updatedAt,
+    })
+    .from(shops)
+    .leftJoin(areas, eq(areas.id, shops.areaId))
+    .orderBy(desc(shops.updatedAt), desc(shops.id));
+  return rows.map((r) => ({
+    ...r,
+    firstPublishedAt: r.firstPublishedAt?.toISOString() ?? null,
+    updatedAt: r.updatedAt.toISOString(),
+  }));
+}
+
+export async function getAdminShop(db: DbExecutor, id: number): Promise<AdminShopDetail | null> {
+  const [shop] = await db.select().from(shops).where(eq(shops.id, id));
+  if (!shop) return null;
+  const genreRows = await db
+    .select({ id: genres.id })
+    .from(shopGenres)
+    .innerJoin(genres, eq(genres.id, shopGenres.genreId))
+    .where(eq(shopGenres.shopId, id))
+    .orderBy(asc(genres.sortOrder), asc(genres.id));
+  const menus = await db
+    .select({ name: shopMenus.name, comment: shopMenus.comment, price: shopMenus.price })
+    .from(shopMenus)
+    .where(eq(shopMenus.shopId, id))
+    .orderBy(asc(shopMenus.sortOrder), asc(shopMenus.id));
+
+  return {
+    id: shop.id,
+    name: shop.name,
+    introduction: shop.introduction,
+    address: shop.address,
+    latitude: shop.latitude,
+    longitude: shop.longitude,
+    googlePlaceId: shop.googlePlaceId,
+    areaId: shop.areaId,
+    genreIds: genreRows.map((g) => g.id),
+    seatTypes: shop.seatTypes,
+    hasKaraoke: shop.hasKaraoke,
+    karaokeModels: shop.karaokeModels,
+    budgetLunch: shop.budgetLunch,
+    budgetDinner: shop.budgetDinner,
+    businessHours: shop.businessHours,
+    regularHoliday: shop.regularHoliday,
+    websiteUrl: shop.websiteUrl,
+    instagramUrl: shop.instagramUrl,
+    xUrl: shop.xUrl,
+    tabelogUrl: shop.tabelogUrl,
+    visitedOn: shop.visitedOn,
+    status: shop.status,
+    menus,
+    firstPublishedAt: shop.firstPublishedAt?.toISOString() ?? null,
+    createdAt: shop.createdAt.toISOString(),
+    updatedAt: shop.updatedAt.toISOString(),
+  };
+}
+
+/**
+ * 店舗を登録（id なし）または更新（id あり）する。
+ * - エリア・ジャンルは存在するものだけ。非表示（is_active = false）の項目は、その店舗で既に選ばれている場合だけ残せる
+ * - 初公開日時は、初めて公開したときだけ入れる（非公開→再公開では変えない）
+ * - 検索用の文字列は保存のたびに作り直す
+ * - ジャンルとおすすめメニューは、送られてきた内容で丸ごと入れ替える
+ */
+export async function saveAdminShop(db: Db, data: ShopData, id?: number): Promise<SaveResult> {
+  try {
+    return await db.transaction(async (tx) => {
+      const existing = id === undefined ? undefined : await loadExisting(tx, id);
+      if (existing === null) return { kind: "not_found" } as const;
+
+      const checked = await checkMasters(tx, data, existing);
+      if ("fieldErrors" in checked) return { kind: "invalid", fieldErrors: checked.fieldErrors } as const;
+
+      const firstPublishedAt = existing?.firstPublishedAt ?? (data.status === "published" ? new Date() : null);
+      const searchText = buildShopSearchText({
+        name: data.name,
+        introduction: data.introduction,
+        areaName: checked.areaName,
+        genreNames: checked.genreNames,
+        menus: data.menus,
+      });
+
+      const { genreIds, menus, ...columns } = data;
+      const values = { ...columns, firstPublishedAt, searchText };
+      const shopId =
+        existing === undefined
+          ? (await tx.insert(shops).values(values).returning({ id: shops.id }))[0]!.id
+          : (await tx.update(shops).set(values).where(eq(shops.id, existing.id)).returning({ id: shops.id }))[0]!.id;
+
+      await tx.delete(shopGenres).where(eq(shopGenres.shopId, shopId));
+      if (genreIds.length > 0) {
+        await tx.insert(shopGenres).values(genreIds.map((genreId) => ({ shopId, genreId })));
+      }
+      await tx.delete(shopMenus).where(eq(shopMenus.shopId, shopId));
+      if (menus.length > 0) {
+        await tx.insert(shopMenus).values(menus.map((m, i) => ({ ...m, shopId, sortOrder: (i + 1) * 10 })));
+      }
+
+      return { kind: "ok", shop: (await getAdminShop(tx, shopId))! } as const;
+    });
+  } catch (e) {
+    // 同じ Google の場所（google_place_id）は 1 店舗だけ
+    if (pgError(e)?.code === UNIQUE_VIOLATION && pgError(e)?.constraint === "shops_google_place_id_unique") {
+      return { kind: "invalid", fieldErrors: { googlePlaceId: ["この場所は別の店舗で登録済みです"] } };
+    }
+    throw e;
+  }
+}
+
+/** 店舗を削除する。ジャンルとの紐付け・画像・メニューの行も一緒に消える（画像ファイル本体の削除は #7 で対応） */
+export async function deleteAdminShop(db: Db, id: number): Promise<boolean> {
+  const deleted = await db.delete(shops).where(eq(shops.id, id)).returning({ id: shops.id });
+  return deleted.length > 0;
+}
+
+/** 選択肢用のエリア・ジャンル（非表示の項目も含める。フォーム側で、選ばれていない非表示の項目を隠す） */
+export async function listMasters(db: Db) {
+  const columns = { id: areas.id, name: areas.name, sortOrder: areas.sortOrder, isActive: areas.isActive };
+  const areaRows = await db.select(columns).from(areas).orderBy(asc(areas.sortOrder), asc(areas.id));
+  const genreRows = await db
+    .select({ id: genres.id, name: genres.name, sortOrder: genres.sortOrder, isActive: genres.isActive })
+    .from(genres)
+    .orderBy(asc(genres.sortOrder), asc(genres.id));
+  return { areas: areaRows, genres: genreRows };
+}
+
+type Existing = { id: number; areaId: number | null; firstPublishedAt: Date | null; genreIds: Set<number> };
+
+async function loadExisting(tx: DbExecutor, id: number): Promise<Existing | null> {
+  // 同じ店舗の同時更新で初公開日時などが食い違わないよう、行をロックしてから読む
+  const [row] = await tx
+    .select({ id: shops.id, areaId: shops.areaId, firstPublishedAt: shops.firstPublishedAt })
+    .from(shops)
+    .where(eq(shops.id, id))
+    .for("update");
+  if (!row) return null;
+  const genreRows = await tx.select({ id: shopGenres.genreId }).from(shopGenres).where(eq(shopGenres.shopId, id));
+  return { ...row, genreIds: new Set(genreRows.map((g) => g.id)) };
+}
+
+async function checkMasters(
+  tx: DbExecutor,
+  data: ShopData,
+  existing: Existing | undefined,
+): Promise<{ areaName: string | null; genreNames: string[] } | { fieldErrors: FieldErrors }> {
+  const fieldErrors: FieldErrors = {};
+
+  let areaName: string | null = null;
+  if (data.areaId !== null) {
+    const [area] = await tx.select().from(areas).where(eq(areas.id, data.areaId));
+    if (!area) {
+      fieldErrors.areaId = ["選択したエリアが見つかりません"];
+    } else if (!area.isActive && existing?.areaId !== area.id) {
+      fieldErrors.areaId = [`「${area.name}」は非表示のため選べません`];
+    } else {
+      areaName = area.name;
+    }
+  }
+
+  let genreNames: string[] = [];
+  if (data.genreIds.length > 0) {
+    const rows = await tx
+      .select()
+      .from(genres)
+      .where(inArray(genres.id, data.genreIds))
+      .orderBy(asc(genres.sortOrder), asc(genres.id));
+    const found = new Set(rows.map((g) => g.id));
+    const messages: string[] = [];
+    if (data.genreIds.some((gid) => !found.has(gid))) messages.push("選択したジャンルが見つかりません");
+    for (const g of rows) {
+      if (!g.isActive && !existing?.genreIds.has(g.id)) messages.push(`「${g.name}」は非表示のため選べません`);
+    }
+    if (messages.length > 0) fieldErrors.genreIds = messages;
+    genreNames = rows.map((g) => g.name);
+  }
+
+  return Object.keys(fieldErrors).length > 0 ? { fieldErrors } : { areaName, genreNames };
+}
+
+function pgError(e: unknown): { code?: string; constraint?: string } | undefined {
+  const err = e as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+  return err?.cause ?? err;
+}

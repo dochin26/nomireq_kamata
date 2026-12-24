@@ -317,3 +317,28 @@ export function buildShopSearchText(shop: {
     ),
   );
 }
+
+// ---------------------------------------------------------------------------
+// 入力エラー
+// ---------------------------------------------------------------------------
+
+/** 項目ごとのエラーメッセージ。キーは項目のパスを "." でつないだもの（例: "menus.0.name"） */
+export type FieldErrors = Record<string, string[]>;
+
+/** API の入力エラーの返り値（400） */
+export type ValidationErrorBody = { error: string; fieldErrors: FieldErrors };
+
+/**
+ * Zod の検証エラーを、項目ごとのエラーメッセージにする。API の 400 応答とフォームの表示で同じ形を使う。
+ * zod-validator が渡す内部のエラー型（$ZodError）も受け取れるよう、使う issues だけを型にしている。
+ */
+export function toFieldErrors(error: {
+  issues: readonly { path: readonly PropertyKey[]; message: string }[];
+}): FieldErrors {
+  const errors: FieldErrors = {};
+  for (const issue of error.issues) {
+    const key = issue.path.map(String).join(".");
+    (errors[key] ??= []).push(issue.message);
+  }
+  return errors;
+}
