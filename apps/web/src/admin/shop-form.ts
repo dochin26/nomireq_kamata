@@ -175,3 +175,29 @@ export function moveMenu(menus: readonly MenuRow[], index: number, delta: -1 | 1
   [next[index], next[target]] = [next[target]!, next[index]!];
   return next;
 }
+
+/** 入力に変更があるか（送る値で比べるので、メニューのキーの違いは無視する） */
+export function isFormDirty(form: ShopFormState, initial: ShopFormState): boolean {
+  return JSON.stringify(toShopInput(form)) !== JSON.stringify(toShopInput(initial));
+}
+
+/**
+ * 「最新の内容を読み込む」前の入力内容のうち、書き直すのが大変な文章の項目を、コピーしやすいテキストにする。
+ * 何も入力されていなければ空文字。
+ */
+export function draftTextSummary(form: ShopFormState): string {
+  const lines: string[] = [];
+  const add = (label: string, value: string) => {
+    if (value.trim()) lines.push(`【${label}】\n${value.trim()}`);
+  };
+  add("店名", form.name);
+  add("紹介文", form.introduction);
+  add("住所", form.address);
+  add("営業時間", form.businessHours);
+  add("定休日", form.regularHoliday);
+  const menus = form.menus
+    .filter((m) => m.name.trim() || m.comment.trim())
+    .map((m) => `・${m.name.trim()}${m.price === null ? "" : `（${m.price}円）`}${m.comment.trim() ? ` ${m.comment.trim()}` : ""}`);
+  if (menus.length > 0) lines.push(`【おすすめメニュー】\n${menus.join("\n")}`);
+  return lines.join("\n\n");
+}

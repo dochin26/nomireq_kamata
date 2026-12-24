@@ -1,6 +1,7 @@
 import { SHOP_STATUS_LABELS, type ShopStatus } from "@kamata/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useLocation } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { fetchShops } from "./api";
 import { buttonClass, formatDateTime, Notice } from "./ui";
 
@@ -22,7 +23,13 @@ export function StatusBadge({ status }: { status: ShopStatus }) {
 /** 店舗一覧（下書きを含む。更新日時の新しい順） */
 export function ShopListPage() {
   const shops = useQuery({ queryKey: shopsQueryKey, queryFn: fetchShops });
-  const deletedName = (useLocation().state as { deletedName?: string } | null)?.deletedName;
+  const location = useLocation();
+  const navigate = useNavigate();
+  // お知らせはこの画面で持ち、履歴の状態は一度読んだら消す（再読み込みでまた「削除しました」と出さない）
+  const [deletedName] = useState(() => (location.state as { deletedName?: string } | null)?.deletedName);
+  useEffect(() => {
+    if (location.state) navigate(location.pathname, { replace: true, state: null });
+  }, [location, navigate]);
 
   return (
     <div className="space-y-5">

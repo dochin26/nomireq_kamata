@@ -21,6 +21,11 @@ export class ApiError extends Error {
     super(message);
   }
 
+  /** ログインしていない・ログインの有効期限が切れた（401） */
+  get isUnauthorized() {
+    return this.status === 401;
+  }
+
   /** 別の画面で更新されていた（409） */
   get isConflict() {
     return this.status === 409;

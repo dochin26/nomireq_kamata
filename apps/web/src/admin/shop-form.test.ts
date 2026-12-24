@@ -2,8 +2,10 @@ import { shopInputSchema, shopUpdateSchema } from "@kamata/shared";
 import { describe, expect, it } from "vitest";
 import type { MasterItem, ShopDetail } from "./api";
 import {
+  draftTextSummary,
   emptyShopForm,
   formFromShop,
+  isFormDirty,
   moveMenu,
   newMenuRow,
   selectableItems,
@@ -133,5 +135,36 @@ describe("おすすめメニューの並び替え", () => {
 
   it("メニューの行ごとに別のキーが付く", () => {
     expect(new Set(menus.map((m) => m.key)).size).toBe(3);
+  });
+});
+
+describe("変更の有無", () => {
+  it("同じ内容なら変更なし（メニューのキーが違っても）", () => {
+    expect(isFormDirty(formFromShop(detail), formFromShop(detail))).toBe(false);
+  });
+
+  it("どれか 1 項目でも変われば変更あり", () => {
+    const initial = formFromShop(detail);
+    expect(isFormDirty({ ...initial, regularHoliday: "月曜" }, initial)).toBe(true);
+    expect(isFormDirty({ ...initial, menus: [] }, initial)).toBe(true);
+    expect(isFormDirty({ ...initial, hasKaraoke: false, karaokeModels: [] }, initial)).toBe(true);
+  });
+});
+
+describe("読み込む前の入力内容", () => {
+  it("文章の項目とおすすめメニューを、コピーしやすいテキストにする", () => {
+    const form = {
+      ...emptyShopForm(),
+      name: "蒲田酒場",
+      introduction: "長い紹介文\n2行目",
+      menus: [newMenuRow({ name: "餃子", price: 400, comment: "名物" }), newMenuRow({ name: "" })],
+    };
+    expect(draftTextSummary(form)).toBe(
+      "【店名】\n蒲田酒場\n\n【紹介文】\n長い紹介文\n2行目\n\n【おすすめメニュー】\n・餃子（400円） 名物",
+    );
+  });
+
+  it("何も入力されていなければ空", () => {
+    expect(draftTextSummary(emptyShopForm())).toBe("");
   });
 });
