@@ -4,7 +4,8 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useHref, useLocation, useNavigate, useParams } from "react-router";
 import { ApiError, createShop, deleteShop, fetchMasters, fetchShop, type Masters, type ShopDetail, updateShop } from "./api";
 import { ShopForm } from "./ShopForm";
-import { StatusBadge, shopsQueryKey } from "./ShopListPage";
+import { queryKeys } from "./query-keys";
+import { StatusBadge } from "./ShopListPage";
 import {
   draftTextSummary,
   emptyShopForm,
@@ -17,8 +18,9 @@ import {
 } from "./shop-form";
 import { buttonClass, errorsFor, formatDateTime, Notice } from "./ui";
 
-const mastersQueryKey = ["admin", "masters"] as const;
-const shopQueryKey = (id: number) => ["admin", "shop", id] as const;
+const mastersQueryKey = queryKeys.masters;
+const shopQueryKey = queryKeys.shop;
+const shopsQueryKey = queryKeys.shops;
 
 /** 画面に入力欄がない項目（#8・#12 で入力欄を作る）。これらのエラーは上部の帯にまとめて出す */
 const FIELDS_WITHOUT_INPUT: readonly string[] = ["googlePlaceId", "visitedOn"];

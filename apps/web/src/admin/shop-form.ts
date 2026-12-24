@@ -14,6 +14,7 @@ import {
   toFieldErrors,
 } from "@kamata/shared";
 import type { MasterItem, ShopDetail } from "./api";
+import { moveItem } from "./list-order";
 
 export type MenuRow = {
   /** 並び替え・削除で React が行を見分けるためのキー（API には送らない） */
@@ -169,11 +170,7 @@ export function selectableItems(items: readonly MasterItem[], selectedIds: reado
 
 /** おすすめメニューの並び替え（上へ -1 / 下へ +1）。範囲外なら何もしない */
 export function moveMenu(menus: readonly MenuRow[], index: number, delta: -1 | 1): MenuRow[] {
-  const target = index + delta;
-  if (target < 0 || target >= menus.length) return [...menus];
-  const next = [...menus];
-  [next[index], next[target]] = [next[target]!, next[index]!];
-  return next;
+  return moveItem(menus, index, delta);
 }
 
 /** 入力に変更があるか（送る値で比べるので、メニューのキーの違いは無視する） */

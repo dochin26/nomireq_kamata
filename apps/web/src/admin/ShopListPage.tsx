@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { fetchShops } from "./api";
+import { queryKeys } from "./query-keys";
 import { buttonClass, formatDateTime, Notice } from "./ui";
 
-export const shopsQueryKey = ["admin", "shops"] as const;
 
 const statusClass: Record<ShopStatus, string> = {
   draft: "bg-stone-100 text-stone-600",
@@ -22,7 +22,7 @@ export function StatusBadge({ status }: { status: ShopStatus }) {
 
 /** 店舗一覧（下書きを含む。更新日時の新しい順） */
 export function ShopListPage() {
-  const shops = useQuery({ queryKey: shopsQueryKey, queryFn: fetchShops });
+  const shops = useQuery({ queryKey: queryKeys.shops, queryFn: fetchShops });
   const location = useLocation();
   const navigate = useNavigate();
   // お知らせはこの画面で持ち、履歴の状態は一度読んだら消す（再読み込みでまた「削除しました」と出さない）

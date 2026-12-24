@@ -170,17 +170,6 @@ export async function deleteAdminShop(db: Db, id: number): Promise<boolean> {
   return deleted.length > 0;
 }
 
-/** 選択肢用のエリア・ジャンル（非表示の項目も含める。フォーム側で、選ばれていない非表示の項目を隠す） */
-export async function listMasters(db: Db) {
-  const columns = { id: areas.id, name: areas.name, sortOrder: areas.sortOrder, isActive: areas.isActive };
-  const areaRows = await db.select(columns).from(areas).orderBy(asc(areas.sortOrder), asc(areas.id));
-  const genreRows = await db
-    .select({ id: genres.id, name: genres.name, sortOrder: genres.sortOrder, isActive: genres.isActive })
-    .from(genres)
-    .orderBy(asc(genres.sortOrder), asc(genres.id));
-  return { areas: areaRows, genres: genreRows };
-}
-
 type Existing = {
   id: number;
   areaId: number | null;

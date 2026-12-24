@@ -4,7 +4,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AdminEnv } from "../auth/admin-session.js";
 import type { Db } from "../db/client.js";
-import { deleteAdminShop, getAdminShop, listAdminShops, listMasters, saveAdminShop } from "../shops/admin-shops.js";
+import { listMasters } from "../masters/admin-masters.js";
+import { deleteAdminShop, getAdminShop, listAdminShops, saveAdminShop } from "../shops/admin-shops.js";
 
 const INVALID_INPUT = "入力内容を確認してください";
 const NOT_FOUND = "店舗が見つかりません";

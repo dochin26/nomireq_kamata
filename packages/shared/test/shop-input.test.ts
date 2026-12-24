@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildShopSearchText,
   loginSchema,
+  masterCreateSchema,
+  masterOrderSchema,
+  masterUpdateSchema,
   normalizeForSearch,
   SHOP_LIMITS,
   SHOP_INPUT_KEYS,
@@ -381,5 +384,35 @@ describe("緯度・経度のエラーメッセージ", () => {
     const errors = toFieldErrors(shopInputSchema.safeParse({ name: "店", latitude: 91, longitude: 181 }).error!);
     expect(errors.latitude).toEqual(["緯度は -90〜90 の範囲で入力してください"]);
     expect(errors.longitude).toEqual(["経度は -180〜180 の範囲で入力してください"]);
+  });
+});
+
+describe("エリア・ジャンルの入力", () => {
+  it("名前と slug で追加できる（前後の空白は除く）", () => {
+    expect(masterCreateSchema.parse({ name: " 焼き鳥 ", slug: " yakitori " })).toEqual({ name: "焼き鳥", slug: "yakitori" });
+    expect(masterCreateSchema.parse({ name: "蒲田駅西口", slug: "kamata-nishi-2" }).slug).toBe("kamata-nishi-2");
+  });
+
+  it("slug は英小文字・数字をハイフンでつないだ形だけ", () => {
+    for (const bad of ["Yakitori", "やきとり", "yaki_tori", "-yaki", "yaki-", "yaki--tori", "yaki tori", ""]) {
+      expect(masterCreateSchema.safeParse({ name: "焼き鳥", slug: bad }).success, bad).toBe(false);
+    }
+  });
+
+  it("名前は必須で、上限は 30 文字", () => {
+    expect(toFieldErrors(masterCreateSchema.safeParse({ name: " ", slug: "a" }).error!).name).toEqual(["名前を入力してください"]);
+    expect(masterCreateSchema.safeParse({ name: "あ".repeat(31), slug: "a" }).success).toBe(false);
+  });
+
+  it("変更は名前か表示 / 非表示のどちらかが必要", () => {
+    expect(masterUpdateSchema.parse({ isActive: false })).toEqual({ isActive: false });
+    expect(masterUpdateSchema.parse({ name: "焼き鳥・串" })).toEqual({ name: "焼き鳥・串" });
+    expect(masterUpdateSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("並び順は重複のない ID の配列", () => {
+    expect(masterOrderSchema.safeParse({ ids: [3, 1, 2] }).success).toBe(true);
+    expect(masterOrderSchema.safeParse({ ids: [1, 1] }).success).toBe(false);
+    expect(masterOrderSchema.safeParse({ ids: [] }).success).toBe(false);
   });
 });

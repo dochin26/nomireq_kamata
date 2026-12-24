@@ -384,3 +384,46 @@ export function toFieldErrors(error: {
   }
   return errors;
 }
+
+// ---------------------------------------------------------------------------
+// エリア・ジャンル（マスタ）の管理
+// ---------------------------------------------------------------------------
+
+export const MASTER_LIMITS = { name: 30, slug: 50 } as const;
+
+const masterName = z
+  .string()
+  .trim()
+  .min(1, "名前を入力してください")
+  .max(MASTER_LIMITS.name, `${MASTER_LIMITS.name}文字以内で入力してください`);
+
+/**
+ * エリア・ジャンルの追加。slug は公開側の URL に使う英数字の識別子（例: 餃子 → gyoza）。
+ * 英小文字・数字をハイフンでつないだ形だけを受け付け、一度決めたら変えない。
+ */
+export const masterCreateSchema = z.object({
+  name: masterName,
+  slug: z
+    .string()
+    .trim()
+    .max(MASTER_LIMITS.slug, `${MASTER_LIMITS.slug}文字以内で入力してください`)
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "英小文字・数字をハイフンでつないで入力してください（例: yaki-ton）"),
+});
+export type MasterCreateInput = z.input<typeof masterCreateSchema>;
+
+/** エリア・ジャンルの変更（名前・表示 / 非表示のどちらか。slug は変えない） */
+export const masterUpdateSchema = z
+  .object({
+    name: masterName.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((v) => v.name !== undefined || v.isActive !== undefined, "変更する項目がありません");
+export type MasterUpdateInput = z.input<typeof masterUpdateSchema>;
+
+/** エリア・ジャンルの並び順（すべての ID を新しい順番で送る） */
+export const masterOrderSchema = z.object({
+  ids: z
+    .array(z.number().int().positive())
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length, "同じ ID が含まれています"),
+});

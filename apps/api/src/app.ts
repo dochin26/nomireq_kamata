@@ -7,6 +7,7 @@ import type { AccessVerifier } from "./auth/cf-access.js";
 import type { Db } from "./db/client.js";
 import type { Env } from "./env.js";
 import { createAdminAuthRoutes } from "./routes/admin-auth.js";
+import { createAdminMasterRoutes } from "./routes/admin-masters.js";
 import { createAdminShopRoutes } from "./routes/admin-shops.js";
 
 export type AppDeps = {
@@ -80,7 +81,8 @@ export function createApp({ db, env, verifyAccess }: AppDeps) {
   const routes = app
     .get("/api/health", (c) => c.json({ ok: true }))
     .route("/api/admin", createAdminAuthRoutes(db, { secureCookie }))
-    .route("/api/admin", createAdminShopRoutes(db));
+    .route("/api/admin", createAdminShopRoutes(db))
+    .route("/api/admin", createAdminMasterRoutes(db));
 
   return routes;
 }
