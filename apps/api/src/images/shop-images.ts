@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { IMAGE_LIMITS } from "@kamata/shared";
 import { asc, eq, inArray, sql } from "drizzle-orm";
-import sharp from "sharp";
+import sharp, { type Metadata } from "sharp";
 import type { Db, DbExecutor } from "../db/client.js";
 import { shopImages, shops } from "../db/schema.js";
 import type { ObjectStorage } from "../storage/object-storage.js";
@@ -30,25 +30,50 @@ function fileKeys(objectKey: string): string[] {
 }
 
 /** /img/ のあとに来てよいファイル名（ほかのパスでストレージの中身を読ませない） */
-export const IMAGE_FILE_PATTERN = /^shops\/\d+\/[0-9a-f-]{36}-(l|s)\.webp$/;
+export const IMAGE_FILE_PATTERN = /^(shops\/\d+\/[0-9a-f-]{36})-(l|s)\.webp$/;
+
+/**
+ * 配信してよい画像か。DB に行がある画像だけを配信し（削除し損ねたファイルは出さない）、
+ * 店舗が公開中かどうかを返す（下書きの店舗の写真は、ログイン中の管理者にだけ配信する）。
+ * @returns 配信できない形のパス・DB にない画像なら null
+ */
+export async function findImageForDelivery(db: DbExecutor, filePath: string): Promise<{ published: boolean } | null> {
+  const match = IMAGE_FILE_PATTERN.exec(filePath);
+  if (!match) return null;
+  const [row] = await db
+    .select({ status: shops.status })
+    .from(shopImages)
+    .innerJoin(shops, eq(shops.id, shopImages.shopId))
+    .where(eq(shopImages.objectKey, match[1]!))
+    .limit(1);
+  return row ? { published: row.status === "published" } : null;
+}
 
 export class ImageInputError extends Error {}
 
 /** アップロードされた画像を、保存する WebP（大・小）にする */
 export async function processImage(input: Uint8Array): Promise<Record<Size, Uint8Array>> {
-  let format: string | undefined;
+  // 画素数の上限を超える画像は、展開する前に断る。metadata はヘッダーだけを読み展開しないので、
+  // ここでは上限を付けずに読んで理由を伝え（付けると「読み込めない」と区別できない）、展開するときだけ上限を付ける
+  const options = { limitInputPixels: IMAGE_LIMITS.maxPixels };
+  let meta: Metadata;
   try {
-    format = (await sharp(input).metadata()).format;
+    meta = await sharp(input).metadata();
   } catch {
     throw new ImageInputError("画像として読み込めませんでした。JPEG・PNG・WebP の画像を選んでください");
   }
-  if (!format || !["jpeg", "png", "webp"].includes(format)) {
+  if (!meta.format || !["jpeg", "png", "webp"].includes(meta.format)) {
     throw new ImageInputError("JPEG・PNG・WebP の画像を選んでください");
   }
+  if ((meta.width ?? 0) * (meta.height ?? 0) > IMAGE_LIMITS.maxPixels) {
+    throw new ImageInputError(`画像の画素数が大きすぎます（${IMAGE_LIMITS.maxPixels / 10_000} 万画素まで）`);
+  }
+  // 展開は 1 回にし、大・小はその複製から作る
+  const base = sharp(input, options).rotate(); // 撮影時の向き（EXIF の Orientation）に合わせて回転する
   const out = {} as Record<Size, Uint8Array>;
   for (const [size, px] of Object.entries(SIZES) as [Size, number][]) {
-    out[size] = await sharp(input)
-      .rotate() // 撮影時の向き（EXIF の Orientation）に合わせて回転する
+    out[size] = await base
+      .clone()
       .resize({ width: px, height: px, fit: "inside", withoutEnlargement: true })
       .webp({ quality: 80 })
       .toBuffer();

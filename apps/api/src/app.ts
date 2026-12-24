@@ -3,11 +3,12 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
-import { type AdminEnv, createRequireAdmin } from "./auth/admin-session.js";
+import { type AdminEnv, createRequireAdmin, readSessionToken } from "./auth/admin-session.js";
 import type { AccessVerifier } from "./auth/cf-access.js";
 import type { Db } from "./db/client.js";
 import type { Env } from "./env.js";
-import { IMAGE_FILE_PATTERN } from "./images/shop-images.js";
+import { findImageForDelivery } from "./images/shop-images.js";
+import { findSessionAdmin } from "./auth/session.js";
 import type { ObjectStorage } from "./storage/object-storage.js";
 import { createAdminAuthRoutes } from "./routes/admin-auth.js";
 import { createAdminMasterRoutes } from "./routes/admin-masters.js";
@@ -23,6 +24,9 @@ export type AppDeps = {
   /** 店舗画像の保存先。未指定なら画像のアップロード・配信は 503 / 404 */
   storage?: ObjectStorage | null;
 };
+
+/** 店舗画像のキャッシュの期間（1 日）。URL はアップロードごとに変わるが、削除した写真が長く残らないよう短めにする */
+export const IMAGE_CACHE_SECONDS = 24 * 60 * 60;
 
 /** 画像のアップロード（multipart）。ここだけ本文の上限を広げる */
 const IMAGE_UPLOAD_PATH = /^\/api\/admin\/shops\/\d+\/images$/;
@@ -96,15 +100,25 @@ export function createApp({ db, env, verifyAccess, storage = null }: AppDeps) {
   const requireAdmin = createRequireAdmin(db, { secureCookie });
   app.use("/api/admin/*", (c, next) => (ADMIN_PUBLIC_PATHS.has(c.req.path) ? next() : requireAdmin(c, next)));
 
-  // 店舗画像の配信。ファイル名はアップロードごとに変わる（UUID）ので、長くキャッシュさせてよい
+  // 店舗画像の配信
+  // - DB に行がある画像だけを出す（削除し損ねたファイルは出さない）
+  // - 公開中の店舗の写真は誰にでも出し、1 日キャッシュさせる（削除した写真も最大 1 日でキャッシュから消える）
+  // - 下書きの店舗の写真は、ログイン中の管理者にだけ出す。途中のキャッシュ（CDN）に残らないよう private にする
+  //   （管理者かどうかはホスト名ではなくセッションの Cookie で見るので、開発時も本番も同じに動く）
   app.get("/img/*", async (c) => {
     const key = c.req.path.slice("/img/".length);
-    if (!storage || !IMAGE_FILE_PATTERN.test(key)) return c.notFound();
+    if (!storage) return c.notFound();
+    const image = await findImageForDelivery(db, key);
+    if (!image) return c.notFound();
+    if (!image.published) {
+      const token = readSessionToken(c, secureCookie);
+      if (!token || !(await findSessionAdmin(db, token))) return c.notFound();
+    }
     const object = await storage.get(key);
     if (!object) return c.notFound();
     return c.body(object.body as Uint8Array<ArrayBuffer>, 200, {
       "content-type": object.contentType,
-      "cache-control": "public, max-age=31536000, immutable",
+      "cache-control": `${image.published ? "public" : "private"}, max-age=${IMAGE_CACHE_SECONDS}`,
     });
   });
 

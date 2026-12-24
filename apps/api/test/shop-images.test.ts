@@ -75,9 +75,14 @@ function upload(shopId: number, bytes: Uint8Array, opts: { origin?: string; file
   });
 }
 
+/** 配信 URL から画像を取得する（既定はログイン中。下書きの店舗の写真はログイン中の管理者にだけ配信する） */
+function getImage(url: string, opts: { loggedIn?: boolean } = {}) {
+  return app.request(url, { headers: (opts.loggedIn ?? true) ? { cookie } : {} });
+}
+
 /** 配信 URL から画像を取得し、WebP として大きさとメタデータを調べる */
 async function fetchImage(url: string) {
-  const res = await app.request(url);
+  const res = await getImage(url);
   const bytes = new Uint8Array(await res.arrayBuffer());
   return { res, meta: res.status === 200 ? await sharp(bytes).metadata() : null };
 }
@@ -127,6 +132,16 @@ describe("アップロード", () => {
     const fake = await upload(shop.id, new TextEncoder().encode("not an image"), { filename: "evil.jpg", type: "image/jpeg" });
     expect(fake.status).toBe(400);
     expect(storage.keys()).toHaveLength(4); // PNG と WebP の 2 枚分だけ
+  });
+
+  it("画素数が 5000 万を超える画像は、展開する前に断る（ファイルが小さくても）", async () => {
+    // 単色の PNG は圧縮が効くので、8000×8000（6400 万画素）でもファイルは小さい
+    const huge = new Uint8Array(await sharp({ create: { width: 8000, height: 8000, channels: 3, background: "#fff" } }).png().toBuffer());
+    expect(huge.byteLength).toBeLessThan(1024 * 1024);
+    const res = await upload((await createShop()).id, huge, { filename: "huge.png", type: "image/png" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("画像の画素数が大きすぎます（5000 万画素まで）");
+    expect(storage.keys()).toEqual([]);
   });
 
   it("10MB を超える画像は受け付けない", async () => {
@@ -216,7 +231,7 @@ describe("並び替え・削除", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).images).toEqual([images[1]]);
     expect(storage.keys()).toHaveLength(2);
-    expect((await app.request(images[0]!.large)).status).toBe(404);
+    expect((await getImage(images[0]!.large)).status).toBe(404);
     expect((await call("DELETE", `/shops/${shop.id}/images/${images[0]!.id}`)).status).toBe(404);
   });
 
@@ -237,12 +252,44 @@ describe("並び替え・削除", () => {
 });
 
 describe("配信（/img）", () => {
-  it("長くキャッシュさせる WebP を返す", async () => {
-    const { images } = await (await upload((await createShop()).id, await makeImage({ width: 100, height: 100 }))).json();
-    const res = await app.request(images[0].small);
+  /** 公開中の店舗（公開に必要な項目をそろえる） */
+  async function createPublishedShop() {
+    const areas = (await (await call("GET", "/masters")).json()).areas;
+    const res = await call("POST", "/shops", {
+      name: "公開の店",
+      introduction: "紹介文",
+      address: "東京都大田区蒲田5丁目",
+      areaId: areas[0].id,
+      latitude: 35.56,
+      longitude: 139.71,
+      hasKaraoke: false,
+      status: "published",
+    });
+    expect(res.status).toBe(201);
+    return (await res.json()).shop as { id: number };
+  }
+
+  it("公開中の店舗の写真は、ログインなしで配信し、1 日キャッシュさせる", async () => {
+    const { images } = await (await upload((await createPublishedShop()).id, await makeImage({ width: 100, height: 100 }))).json();
+    const res = await getImage(images[0].small, { loggedIn: false });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/webp");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+  });
+
+  it("下書きの店舗の写真は、ログイン中の管理者にだけ配信し、途中のキャッシュに残さない（private）", async () => {
+    const { images } = await (await upload((await createShop()).id, await makeImage({ width: 100, height: 100 }))).json();
+    expect((await getImage(images[0].small, { loggedIn: false })).status).toBe(404);
+
+    const res = await getImage(images[0].small);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, max-age=86400");
+  });
+
+  it("DB に行のないファイル（削除し損ねたものなど）は、ストレージにあっても配信しない", async () => {
+    const orphan = "shops/1/00000000-0000-4000-8000-000000000000";
+    await storage.put(`${orphan}-s.webp`, await makeImage({ width: 10, height: 10, format: "webp" }), "image/webp");
+    expect((await getImage(`/img/${orphan}-s.webp`)).status).toBe(404);
   });
 
   it("決まった形以外のパスはストレージを見に行かずに 404", async () => {
