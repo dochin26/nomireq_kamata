@@ -17,9 +17,16 @@ const latestQuery = zValidator(
   },
 );
 
+/** 公開用 API のキャッシュ（店舗を更新してから公開サイトに反映されるまで最大 1 分。DB への問い合わせを減らす） */
+export const PUBLIC_CACHE_CONTROL = "public, max-age=60";
+
 /** 公開サイト向けの API（/api/public 配下。ログイン不要・読み取りのみ） */
 export function createPublicRoutes(db: Db) {
   return new Hono()
+    .use("*", async (c, next) => {
+      await next();
+      if (c.res.status === 200) c.header("cache-control", PUBLIC_CACHE_CONTROL);
+    })
     .get("/masters", async (c) => c.json(await listPublicMasters(db), 200))
     .get("/shops/latest", latestQuery, async (c) => {
       const { limit, area } = c.req.valid("query");

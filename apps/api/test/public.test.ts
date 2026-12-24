@@ -96,12 +96,28 @@ describe("新着の店舗（/shops/latest）", () => {
       karaokeModels: ["dam"],
       budgetLunch: null,
       budgetDinner: "2000_3000",
-      visitedOn: "2026-12-10",
+      visited: true,
       firstPublishedAt: "2026-12-01T00:00:00.000Z",
     });
-    for (const key of ["searchText", "googlePlaceId", "updatedAt", "createdAt", "status"]) {
+    for (const key of ["searchText", "googlePlaceId", "updatedAt", "createdAt", "status", "visitedOn"]) {
       expect(shop, key).not.toHaveProperty(key);
     }
+  });
+
+  it("訪問日は公開せず、訪問済みかどうかだけを返す（管理者がいつどの店にいたかを出さない）", async () => {
+    await insertShop({ name: "訪問済みの店", extra: { visitedOn: "2026-12-10" } });
+    await insertShop({ name: "気になる店" });
+    const res = await get("/shops/latest");
+    const body = await res.text();
+    expect(body).not.toContain("2026-12-10");
+    const list = JSON.parse(body).shops as { name: string; visited: boolean }[];
+    expect(Object.fromEntries(list.map((s) => [s.name, s.visited]))).toEqual({ 訪問済みの店: true, 気になる店: false });
+  });
+
+  it("1 分キャッシュさせる（エラーはキャッシュさせない）", async () => {
+    expect((await get("/shops/latest")).headers.get("cache-control")).toBe("public, max-age=60");
+    expect((await get("/masters")).headers.get("cache-control")).toBe("public, max-age=60");
+    expect((await get("/shops/latest?limit=0")).headers.get("cache-control")).toBeNull();
   });
 
   it("件数の上限（既定 6 件、最大 24 件）", async () => {

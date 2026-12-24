@@ -6,10 +6,10 @@
  *   （非表示は管理画面の選択肢だけに効き、公開中の店舗が使っている間は公開サイトに出す。docs/spec.md）
  */
 import type { BudgetRange, KaraokeModel, SeatType } from "@kamata/shared";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
 import { areas, genres, shopGenres, shops } from "../db/schema.js";
-import { listMasterItems } from "../masters/admin-masters.js";
+import { MASTER_TABLES, type MasterKind, publishedShopCountSql } from "../masters/master-counts.js";
 
 export type PublicMaster = { slug: string; name: string; /** 公開中の店舗の数 */ shopCount: number };
 
@@ -24,19 +24,24 @@ export type PublicShopSummary = {
   karaokeModels: KaraokeModel[];
   budgetLunch: BudgetRange | null;
   budgetDinner: BudgetRange | null;
-  visitedOn: string | null;
+  /** 訪問済みか。訪問日は公開しない（管理者がいつどの店にいたかが分かってしまうため。日付は管理画面だけで使う） */
+  visited: boolean;
   firstPublishedAt: string;
 };
 
+/** 公開サイトに出すエリア・ジャンル（表示中か、公開中の店舗が使っているもの。並び順） */
+async function listPublicMasterItems(db: DbExecutor, kind: MasterKind): Promise<PublicMaster[]> {
+  const table = MASTER_TABLES[kind];
+  const count = publishedShopCountSql(kind);
+  return db
+    .select({ slug: table.slug, name: table.name, shopCount: count })
+    .from(table)
+    .where(or(eq(table.isActive, true), sql`${count} > 0`))
+    .orderBy(asc(table.sortOrder), asc(table.id));
+}
+
 export async function listPublicMasters(db: DbExecutor): Promise<{ areas: PublicMaster[]; genres: PublicMaster[] }> {
-  const toPublic = (items: Awaited<ReturnType<typeof listMasterItems>>) =>
-    items
-      .filter((item) => item.isActive || item.publishedShopCount > 0)
-      .map((item) => ({ slug: item.slug, name: item.name, shopCount: item.publishedShopCount }));
-  return {
-    areas: toPublic(await listMasterItems(db, "areas")),
-    genres: toPublic(await listMasterItems(db, "genres")),
-  };
+  return { areas: await listPublicMasterItems(db, "areas"), genres: await listPublicMasterItems(db, "genres") };
 }
 
 /** 新着の公開店舗（初公開日時の新しい順）。areaSlug を指定するとそのエリアだけ */
@@ -56,7 +61,7 @@ export async function listLatestPublicShops(
       karaokeModels: shops.karaokeModels,
       budgetLunch: shops.budgetLunch,
       budgetDinner: shops.budgetDinner,
-      visitedOn: shops.visitedOn,
+      visitedOn: shops.visitedOn, // visited の判定だけに使い、日付は返さない
       firstPublishedAt: shops.firstPublishedAt,
     })
     .from(shops)
@@ -90,7 +95,7 @@ export async function listLatestPublicShops(
     karaokeModels: r.karaokeModels,
     budgetLunch: r.budgetLunch,
     budgetDinner: r.budgetDinner,
-    visitedOn: r.visitedOn,
+    visited: r.visitedOn !== null,
     firstPublishedAt: r.firstPublishedAt!.toISOString(),
   }));
 }

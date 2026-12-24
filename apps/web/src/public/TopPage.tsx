@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { fetchLatestShops, fetchPublicMasters } from "./api";
+import { resolveArea } from "./area";
 import { ShopCard } from "./ShopCard";
 
 export const LATEST_LIMIT = 12;
@@ -8,17 +9,18 @@ export const LATEST_LIMIT = 12;
 /** トップ（/）。エリアを選ぶと、そのエリアの新着に絞り込む（選んだエリアは ?area= に入れて共有できるようにする） */
 export function TopPage() {
   const [params] = useSearchParams();
-  const area = params.get("area") ?? undefined;
-
   const masters = useQuery({ queryKey: ["public", "masters"], queryFn: fetchPublicMasters });
+  // 存在しないエリアの URL（打ち間違い・古いリンク）は絞り込まず「すべて」として扱う
+  const { selected: selectedArea, unknown: unknownArea } = resolveArea(masters.data?.areas, params.get("area"));
+  const area = selectedArea?.slug;
+
+  // エリアが存在するかはエリアの一覧で決まるので、一覧を読み込んでから新着を取る
+  // （一覧の読み込みに失敗したときは、絞り込まずに取る）
   const latest = useQuery({
     queryKey: ["public", "latest", area ?? null],
     queryFn: () => fetchLatestShops({ limit: LATEST_LIMIT, area }),
+    enabled: !masters.isPending,
   });
-
-  const selectedArea = masters.data?.areas.find((a) => a.slug === area);
-  // 存在しないエリアの URL（打ち間違い・古いリンク）は「すべて」として扱う
-  const unknownArea = area !== undefined && masters.data !== undefined && selectedArea === undefined;
 
   return (
     <div className="space-y-8">
@@ -37,9 +39,16 @@ export function TopPage() {
         </h2>
         {masters.isError && <p className="text-sm text-red-700">{masters.error.message}</p>}
         <nav className="flex flex-wrap gap-2" aria-label="エリア">
-          <AreaChip to="/" label="すべて" active={area === undefined || unknownArea} />
+          <AreaChip to="/" label="すべて" active={area === undefined} />
           {masters.data?.areas.map((a) => (
-            <AreaChip key={a.slug} to={`/?area=${encodeURIComponent(a.slug)}`} label={`${a.name}（${a.shopCount}）`} active={a.slug === area} />
+            <AreaChip
+              key={a.slug}
+              to={`/?area=${encodeURIComponent(a.slug)}`}
+              // まだ店舗のないエリアは件数を出さず薄くして、押す前に分かるようにする
+              label={a.shopCount > 0 ? `${a.name}（${a.shopCount}）` : a.name}
+              active={a.slug === area}
+              empty={a.shopCount === 0}
+            />
           ))}
         </nav>
       </section>
@@ -49,7 +58,7 @@ export function TopPage() {
           {selectedArea ? `${selectedArea.name}の新着` : "新着のお店"}
         </h2>
         {unknownArea && <p className="text-sm text-stone-500">指定のエリアが見つからないため、すべてのエリアを表示しています。</p>}
-        {latest.isPending && <p className="text-sm text-stone-500">読み込み中…</p>}
+        {(masters.isPending || latest.isPending) && <p className="text-sm text-stone-500">読み込み中…</p>}
         {latest.isError && <p className="text-sm text-red-700">{latest.error.message}</p>}
         {latest.data && latest.data.length === 0 && (
           <p className="rounded-2xl bg-white p-6 text-center text-sm text-stone-500 ring-1 ring-stone-200">
@@ -68,14 +77,18 @@ export function TopPage() {
   );
 }
 
-function AreaChip({ to, label, active }: { to: string; label: string; active: boolean }) {
+function AreaChip({ to, label, active, empty = false }: { to: string; label: string; active: boolean; empty?: boolean }) {
+  const style = active
+    ? "border-brand-500 bg-brand-500 font-medium text-white"
+    : empty
+      ? "border-stone-200 bg-stone-50 text-stone-400 hover:bg-stone-100"
+      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50";
   return (
     <Link
       to={to}
       aria-current={active ? "page" : undefined}
-      className={`rounded-full border px-3 py-1.5 text-sm transition ${
-        active ? "border-brand-500 bg-brand-500 font-medium text-white" : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50"
-      }`}
+      title={empty ? "まだ紹介しているお店はありません" : undefined}
+      className={`rounded-full border px-3 py-1.5 text-sm transition ${style}`}
     >
       {label}
     </Link>
