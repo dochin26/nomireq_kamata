@@ -99,6 +99,8 @@ const optionalHttpUrl = (domains?: { list: readonly string[]; label: string }) =
     .string()
     .trim()
     .max(SHOP_LIMITS.url, `${SHOP_LIMITS.url}文字以内で入力してください`)
+    // 入力のまま保存するので、途中の空白は通さない（前後の空白は trim で除いてある）
+    .refine((v) => !/\s/.test(v), "URL に空白を含めないでください")
     .nullish()
     .transform((v) => (v ? v : null))
     .pipe(

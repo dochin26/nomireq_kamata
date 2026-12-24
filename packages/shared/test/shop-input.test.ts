@@ -89,6 +89,18 @@ describe("店舗の入力", () => {
     );
   });
 
+  it("URL の途中の空白は弾き、前後の空白だけなら取り除いて通す", () => {
+    for (const bad of ["https://example.com/a b", "https://example.com/a\tb", "https://example.com/a　b"]) {
+      expect(errorsOf({ name: "店", websiteUrl: bad }).websiteUrl).toEqual(["URL に空白を含めないでください"]);
+    }
+    expect(errorsOf({ name: "店", instagramUrl: "https://www.instagram.com/a b" }).instagramUrl).toEqual([
+      "URL に空白を含めないでください",
+    ]);
+    expect(shopInputSchema.parse({ name: "店", websiteUrl: "  https://example.com/ab\n" }).websiteUrl).toBe(
+      "https://example.com/ab",
+    );
+  });
+
   it("SNS・食べログの欄は、そのサービスのドメインだけを受け付ける", () => {
     const ok = shopInputSchema.parse({
       name: "店",
