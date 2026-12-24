@@ -6,6 +6,7 @@ const publishable: ShopInput = {
   introduction: "羽根つき餃子が名物",
   address: "東京都大田区蒲田5丁目",
   areaId: 1,
+  hasKaraoke: false,
   status: "published",
 };
 
@@ -32,6 +33,8 @@ describe("店舗の入力", () => {
       areaId: null,
       genreIds: [],
       seatTypes: [],
+      hasKaraoke: null,
+      karaokeModels: [],
       budgetLunch: null,
       budgetDinner: null,
       businessHours: null,
@@ -56,14 +59,51 @@ describe("店舗の入力", () => {
     expect(shop).toMatchObject({ introduction: null, websiteUrl: null, businessHours: null });
   });
 
-  it("公開には紹介文・住所・エリアが必要", () => {
+  it("公開には紹介文・住所・エリア・カラオケの有無が必要", () => {
     expect(shopInputSchema.safeParse(publishable).success).toBe(true);
     expect(Object.keys(errorsOf({ name: "店", status: "published" })).sort()).toEqual([
       "address",
       "areaId",
+      "hasKaraoke",
       "introduction",
     ]);
     expect(errorsOf({ ...publishable, introduction: "  " }).introduction).toEqual(["公開するには紹介文が必要です"]);
+    expect(errorsOf({ ...publishable, hasKaraoke: null }).hasKaraoke).toEqual(["公開するにはカラオケの有無が必要です"]);
+  });
+
+  describe("カラオケ", () => {
+    it("下書きは未確認のまま保存できる", () => {
+      expect(shopInputSchema.parse({ name: "店" })).toMatchObject({ hasKaraoke: null, karaokeModels: [] });
+    });
+
+    it("「あり」なら機種が 1 つ以上必要で、複数選べる（重複は除く）", () => {
+      expect(errorsOf({ name: "店", hasKaraoke: true }).karaokeModels).toEqual([
+        "カラオケの機種を選んでください（分からなければ「機種不明」）",
+      ]);
+      const shop = shopInputSchema.parse({ ...publishable, hasKaraoke: true, karaokeModels: ["dam", "joysound", "dam"] });
+      expect(shop.karaokeModels).toEqual(["dam", "joysound"]);
+    });
+
+    it("「なし」「未確認」のときは機種を選べない", () => {
+      for (const hasKaraoke of [false, null]) {
+        expect(errorsOf({ name: "店", hasKaraoke, karaokeModels: ["dam"] }).karaokeModels).toEqual([
+          "カラオケが「あり」のときだけ機種を選べます",
+        ]);
+      }
+    });
+
+    it("「機種不明」は単独でのみ選べる", () => {
+      expect(shopInputSchema.parse({ name: "店", hasKaraoke: true, karaokeModels: ["unknown"] }).karaokeModels).toEqual([
+        "unknown",
+      ]);
+      expect(errorsOf({ name: "店", hasKaraoke: true, karaokeModels: ["unknown", "dam"] }).karaokeModels).toEqual([
+        "「機種不明」はほかの機種と同時に選べません",
+      ]);
+    });
+
+    it("存在しない機種は受け付けない", () => {
+      expect(errorsOf({ name: "店", hasKaraoke: true, karaokeModels: ["uga"] })["karaokeModels.0"]).toBeDefined();
+    });
   });
 
   it("URL は http(s) のみ受け付ける", () => {

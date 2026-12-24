@@ -46,6 +46,19 @@ export const SHOP_STATUS_LABELS: Record<ShopStatus, string> = {
   published: "公開",
 };
 
+/**
+ * カラオケの機種（1 店舗に複数）。unknown（機種不明）は「あるのは確かだが機種は分からない」を表し、
+ * 他の機種と同時には選べない。
+ */
+export const KARAOKE_MODELS = ["dam", "joysound", "other", "unknown"] as const;
+export type KaraokeModel = (typeof KARAOKE_MODELS)[number];
+export const KARAOKE_MODEL_LABELS: Record<KaraokeModel, string> = {
+  dam: "DAM",
+  joysound: "JOYSOUND",
+  other: "その他",
+  unknown: "機種不明",
+};
+
 // ---------------------------------------------------------------------------
 // 入力の上限
 // ---------------------------------------------------------------------------
@@ -166,7 +179,7 @@ export const shopMenuSchema = z.object({
 
 /**
  * 店舗の登録・更新の入力。
- * 下書きは店名だけで保存でき、公開時は紹介文・住所・エリアが必須（DB の CHECK 制約と同じルール）。
+ * 下書きは店名だけで保存でき、公開時は紹介文・住所・エリア・カラオケの有無が必須（DB の CHECK 制約と同じルール）。
  */
 export const shopInputSchema = z
   .object({
@@ -183,6 +196,9 @@ export const shopInputSchema = z
     areaId: id.nullish().transform((v) => v ?? null),
     genreIds: uniqueArray(id, SHOP_LIMITS.genres, "ジャンル").default([]),
     seatTypes: uniqueArray(z.enum(SEAT_TYPES), SEAT_TYPES.length, "席タイプ").default([]),
+    /** カラオケの有無。null は未確認（下書きのみ可） */
+    hasKaraoke: z.boolean().nullish().transform((v) => v ?? null),
+    karaokeModels: uniqueArray(z.enum(KARAOKE_MODELS), KARAOKE_MODELS.length, "カラオケの機種").default([]),
     budgetLunch: z.enum(BUDGET_RANGES).nullish().transform((v) => v ?? null),
     budgetDinner: z.enum(BUDGET_RANGES).nullish().transform((v) => v ?? null),
     businessHours: optionalText(SHOP_LIMITS.freeText),
@@ -215,6 +231,21 @@ export const shopInputSchema = z
       for (const [key, message] of required) {
         if (shop[key] === null) ctx.addIssue({ code: "custom", path: [key], message });
       }
+      if (shop.hasKaraoke === null) {
+        ctx.addIssue({ code: "custom", path: ["hasKaraoke"], message: "公開するにはカラオケの有無が必要です" });
+      }
+    }
+
+    // カラオケの機種（DB の CHECK 制約 shops_karaoke_models_consistent / shops_karaoke_unknown_alone と同じルール）
+    const models = shop.karaokeModels;
+    if (shop.hasKaraoke === true && models.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "カラオケの機種を選んでください（分からなければ「機種不明」）" });
+    }
+    if (shop.hasKaraoke !== true && models.length > 0) {
+      ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "カラオケが「あり」のときだけ機種を選べます" });
+    }
+    if (models.includes("unknown") && models.length > 1) {
+      ctx.addIssue({ code: "custom", path: ["karaokeModels"], message: "「機種不明」はほかの機種と同時に選べません" });
     }
   });
 

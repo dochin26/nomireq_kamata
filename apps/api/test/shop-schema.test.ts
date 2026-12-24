@@ -1,3 +1,4 @@
+import { type KaraokeModel, shopInputSchema } from "@kamata/shared";
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "../src/db/client.js";
@@ -122,16 +123,51 @@ describe("店舗", () => {
     expect(shop).toMatchObject({ name: "気になる店", introduction: null, address: null, areaId: null, status: "draft" });
   });
 
-  it("公開中の店舗は、公開日時・紹介文・住所・エリアがすべて必須", async () => {
-    const published = { status: "published" as const, publishedAt: new Date() };
-    expect(await pgErrorCode(insertShop({ status: "published" }))).toBe(CHECK_VIOLATION);
+  it("公開中の店舗は、公開日時・紹介文・住所・エリア・カラオケの有無がすべて必須", async () => {
+    const published = { status: "published" as const, publishedAt: new Date(), hasKaraoke: false };
+    expect(await pgErrorCode(insertShop({ status: "published", hasKaraoke: false }))).toBe(CHECK_VIOLATION);
     expect(await pgErrorCode(insertShop({ ...published, introduction: null }))).toBe(CHECK_VIOLATION);
     expect(await pgErrorCode(insertShop({ ...published, introduction: "  " }))).toBe(CHECK_VIOLATION);
     expect(await pgErrorCode(insertShop({ ...published, address: "" }))).toBe(CHECK_VIOLATION);
     expect(await pgErrorCode(insertShop({ ...published, areaId: null }))).toBe(CHECK_VIOLATION);
+    expect(await pgErrorCode(insertShop({ ...published, hasKaraoke: null }))).toBe(CHECK_VIOLATION);
 
     const shop = await insertShop(published);
     expect(shop.status).toBe("published");
+  });
+
+  describe("カラオケ", () => {
+    it("下書きは未確認（NULL）・機種なしが既定値", async () => {
+      const shop = await insertShop();
+      expect(shop).toMatchObject({ hasKaraoke: null, karaokeModels: [] });
+    });
+
+    it("「あり」なら複数の機種を保存できる", async () => {
+      const shop = await insertShop({ hasKaraoke: true, karaokeModels: ["dam", "joysound"] });
+      expect(shop.karaokeModels).toEqual(["dam", "joysound"]);
+    });
+
+    // DB の CHECK 制約と、共有スキーマ（API・フォームの検証）が同じ判定をすることを確かめる
+    const cases: { label: string; hasKaraoke: boolean | null; karaokeModels: KaraokeModel[]; ok: boolean }[] = [
+      { label: "未確認・機種なし", hasKaraoke: null, karaokeModels: [], ok: true },
+      { label: "なし・機種なし", hasKaraoke: false, karaokeModels: [], ok: true },
+      { label: "あり・DAM", hasKaraoke: true, karaokeModels: ["dam"], ok: true },
+      { label: "あり・DAM と JOYSOUND", hasKaraoke: true, karaokeModels: ["dam", "joysound"], ok: true },
+      { label: "あり・機種不明", hasKaraoke: true, karaokeModels: ["unknown"], ok: true },
+      { label: "あり・機種なし", hasKaraoke: true, karaokeModels: [], ok: false },
+      { label: "なし・DAM", hasKaraoke: false, karaokeModels: ["dam"], ok: false },
+      { label: "未確認・DAM", hasKaraoke: null, karaokeModels: ["dam"], ok: false },
+      { label: "あり・機種不明と DAM", hasKaraoke: true, karaokeModels: ["unknown", "dam"], ok: false },
+    ];
+    for (const c of cases) {
+      it(`${c.label}: DB と共有スキーマの判定が一致する（${c.ok ? "受け付ける" : "拒否する"}）`, async () => {
+        const parsed = shopInputSchema.safeParse({ name: "店", hasKaraoke: c.hasKaraoke, karaokeModels: c.karaokeModels });
+        expect(parsed.success).toBe(c.ok);
+
+        const dbError = await pgErrorCode(insertShop({ hasKaraoke: c.hasKaraoke, karaokeModels: c.karaokeModels }));
+        expect(dbError).toBe(c.ok ? undefined : CHECK_VIOLATION);
+      });
+    }
   });
 
   it("下書きの店舗を、必須項目が欠けたまま公開に切り替えることはできない", async () => {
