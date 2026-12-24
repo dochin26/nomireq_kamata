@@ -64,7 +64,8 @@ app (Hono / Node LTS)
   status（draft / published）, first_published_at, search_text, created_at, updated_at
   - 下書きは店名だけで保存できる。公開時は first_published_at・紹介文・住所・エリア・カラオケの有無・緯度経度が必須（CHECK 制約。共有スキーマも同じルール）
   - `first_published_at`: 初めて公開した日時。非公開→再公開では変えない（「新着店舗」はこの新しい順）。最終更新日時は `updated_at`
-  - `search_text`: 店名・紹介文・おすすめメニュー名をつなげて正規化した検索用の文字列（`buildShopSearchText`）。保存のたびに API で作り直す
+  - `search_text`: 店名・紹介文・エリア名・ジャンル名・おすすめメニュー名をつなげて正規化した検索用の文字列（`buildShopSearchText`）。保存のたびに API で作り直す。
+    ジャンル名・エリア名を変えたときは関係する店舗を、正規化のルールを変えたときは `pnpm db:reindex-search` で全店舗を作り直す
   - カラオケ: `has_karaoke`（NULL = 未確認、true = あり、false = なし）と `karaoke_models`。
     「あり」なら機種が 1 つ以上、それ以外なら機種は空。「機種不明」は単独でのみ選べる（CHECK 制約。共有スキーマも同じルール）
   - URL 列は `http://` / `https://` で始まる値のみ（`javascript:` などによる XSS 対策。API でも検証する）
@@ -101,7 +102,9 @@ app (Hono / Node LTS)
 - カラオケ: 「あり」で絞り込み。機種（DAM / JOYSOUND / その他）も複数選択でき、機種の中は OR。
   - 機種不明の店舗は、DAM・JOYSOUND・その他のどれで絞り込んでも結果に含める（その機種が置いてある可能性があるため）
   - 「その他」は固有の区分として扱い、「その他」で絞り込んだときだけ含める（DAM・JOYSOUND の絞り込みには含めない）
-- キーワード: 店名・紹介文・おすすめメニュー名の部分一致。`search_text` と検索語の両方を同じ関数（`normalizeForSearch`）で正規化してから比べる
+- キーワード: 店名・紹介文・エリア名・ジャンル名・おすすめメニュー名の部分一致。`search_text` と検索語の両方を同じ関数（`normalizeForSearch`）で正規化してから比べる
+  - 空白で区切った複数の語は、すべての語を含む店舗だけを出す（AND。`toSearchTerms` で語に分ける）
+  - LIKE / ILIKE で比べるときは、各語の `\`・`%`・`_` をエスケープする（「100%」で全件に当たらないように）
   - NFKC 正規化（全角英数 → 半角、半角カナ → 全角カナ）、英字の小文字化、カタカナ → ひらがな、空白の統一
   - 「ラーメン / らーめん / ﾗｰﾒﾝ」「ＪＯＹ / JOY / joy」「ｶﾗｵｹ / カラオケ」などの表記の揺れを吸収する
 - 訪問済みのみ: 任意のフィルタ

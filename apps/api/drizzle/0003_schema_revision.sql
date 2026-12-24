@@ -1,3 +1,8 @@
+-- このファイルは drizzle-kit が生成したものを手で調整している。drizzle-kit generate で作り直さないこと。
+-- 調整した点:
+--   1. published_at → first_published_at は、列の追加と削除を別々に生成して 1 本にまとめた（店舗データがない前提）
+--   2. enum → text の変換は、既定値を外してから USING で変換し、既定値を付け直す
+--   3. shops_karaoke_unknown_alone は 'unknown' を enum 型で持つため、型の変換前に外して変換後に付け直す
 ALTER TABLE "shops" DROP CONSTRAINT "shops_published_fields_required";--> statement-breakpoint
 DROP INDEX "shops_status_published_at_idx";--> statement-breakpoint
 -- enum[] → text[]。既定値が enum 型のままだと変換できないので、外してから USING で変換し、付け直す

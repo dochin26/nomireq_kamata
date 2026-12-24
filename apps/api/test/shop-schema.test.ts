@@ -9,6 +9,7 @@ import {
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "../src/db/client.js";
+import { rebuildShopSearchText } from "../src/db/search-text.js";
 import { AREA_SEEDS, GENRE_SEEDS, seedMasters } from "../src/db/seed.js";
 import { areas, genres, shopGenres, shopImages, shopMenus, shops } from "../src/db/schema.js";
 import { TEST_DATABASE_URL } from "./global-setup.js";
@@ -268,6 +269,62 @@ describe("店舗", () => {
     const [genre] = await db.select().from(genres).limit(1);
     expect(area!.isActive).toBe(true);
     expect(genre!.isActive).toBe(true);
+  });
+
+  describe("検索用の文字列（search_text）の作り直し", () => {
+    async function setupShop() {
+      const [area] = await db.select().from(areas).where(eq(areas.slug, "higashiguchi"));
+      const [snack] = await db.select().from(genres).where(eq(genres.slug, "snack"));
+      const [chinese] = await db.select().from(genres).where(eq(genres.slug, "chinese"));
+      const shop = await insertShop({ name: "蒲田ﾗｰﾒﾝ", introduction: "ＪＯＹＳＯＵＮＤあり", areaId: area!.id });
+      await db.insert(shopGenres).values([
+        { shopId: shop.id, genreId: snack!.id },
+        { shopId: shop.id, genreId: chinese!.id },
+      ]);
+      await db.insert(shopMenus).values([
+        { shopId: shop.id, name: "ハイボール", sortOrder: 20 },
+        { shopId: shop.id, name: "羽根つき餃子", sortOrder: 10 },
+      ]);
+      return shop;
+    }
+
+    it("店名・紹介文・エリア名・ジャンル名・メニュー名から作り直す（ジャンル・メニューは並び順）", async () => {
+      const shop = await setupShop();
+      expect(await rebuildShopSearchText(db)).toBe(1);
+      const [row] = await db.select().from(shops).where(eq(shops.id, shop.id));
+      // ジャンルは初期データの並び順（中華 → スナック）、メニューは sort_order 順
+      expect(row!.searchText).toBe("蒲田らーめん joysoundあり 東口 中華 すなっく 羽根つき餃子 はいぼーる");
+    });
+
+    it("作り直しても最終更新日時（updated_at）は変わらない", async () => {
+      const shop = await setupShop();
+      const past = new Date("2026-01-01T00:00:00Z");
+      await db.execute(sql`update shops set updated_at = ${past.toISOString()} where id = ${shop.id}`);
+
+      await rebuildShopSearchText(db);
+      const [row] = await db.select().from(shops).where(eq(shops.id, shop.id));
+      expect(row!.updatedAt.toISOString()).toBe(past.toISOString());
+      expect(row!.searchText).not.toBe("");
+    });
+
+    it("ジャンル名を変えたら、指定した店舗の search_text に反映できる", async () => {
+      const shop = await setupShop();
+      const other = await insertShop({ name: "別の店" });
+      await rebuildShopSearchText(db);
+
+      await db.update(genres).set({ name: "スナック・パブ" }).where(eq(genres.slug, "snack"));
+      expect(await rebuildShopSearchText(db, [shop.id])).toBe(1);
+
+      const [row] = await db.select().from(shops).where(eq(shops.id, shop.id));
+      expect(row!.searchText).toContain("すなっく・ぱぶ");
+      const [untouched] = await db.select().from(shops).where(eq(shops.id, other.id));
+      expect(untouched!.searchText).toBe("別の店 紹介文 東口");
+    });
+
+    it("対象の店舗がなければ何もしない", async () => {
+      expect(await rebuildShopSearchText(db)).toBe(0);
+      expect(await rebuildShopSearchText(db, [])).toBe(0);
+    });
   });
 
   it("URL 項目は http(s) のみ受け付ける", async () => {

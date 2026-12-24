@@ -6,6 +6,7 @@ import {
   SHOP_LIMITS,
   shopInputSchema,
   todayInTokyo,
+  toSearchTerms,
   type ShopInput,
 } from "@kamata/shared";
 
@@ -268,19 +269,38 @@ describe("検索用の正規化", () => {
     expect(normalizeForSearch("羽根つき餃子・生ビール！")).toBe("羽根つき餃子・生びーる!");
   });
 
-  it("店舗の検索用文字列は、店名・紹介文・おすすめメニュー名をつなげて正規化する", () => {
+  it("店舗の検索用文字列は、店名・紹介文・エリア名・ジャンル名・おすすめメニュー名をつなげて正規化する", () => {
     const text = buildShopSearchText({
       name: "蒲田ﾗｰﾒﾝ",
       introduction: "ＪＯＹＳＯＵＮＤあり",
+      areaName: "東口",
+      genreNames: ["中華", "スナック"],
       menus: [{ name: "羽根つき餃子" }, { name: "ハイボール" }],
     });
-    expect(text).toBe("蒲田らーめん joysoundあり 羽根つき餃子 はいぼーる");
+    expect(text).toBe("蒲田らーめん joysoundあり 東口 中華 すなっく 羽根つき餃子 はいぼーる");
     expect(text.includes(normalizeForSearch("ラーメン"))).toBe(true);
     expect(text.includes(normalizeForSearch("ﾊｲﾎﾞｰﾙ"))).toBe(true);
+    // ジャンル名でも当たる
+    expect(text.includes(normalizeForSearch("ｽﾅｯｸ"))).toBe(true);
   });
 
-  it("紹介文が空でも作れる", () => {
-    expect(buildShopSearchText({ name: "店", introduction: null, menus: [] })).toBe("店");
+  it("紹介文・エリア・ジャンル・メニューが空でも作れる", () => {
+    expect(buildShopSearchText({ name: "店", introduction: null, areaName: null, genreNames: [], menus: [] })).toBe("店");
+  });
+});
+
+describe("検索語の分割", () => {
+  it("正規化したうえで空白区切りの語に分け、重複は除く", () => {
+    expect(toSearchTerms("  ラーメン　餃子  ﾗｰﾒﾝ ")).toEqual(["らーめん", "餃子"]);
+  });
+
+  it("空・空白だけなら語はない", () => {
+    expect(toSearchTerms("")).toEqual([]);
+    expect(toSearchTerms(" 　\n")).toEqual([]);
+  });
+
+  it("% や _ は語の一部としてそのまま残す（SQL でのエスケープは呼び出し側で行う）", () => {
+    expect(toSearchTerms("100% 生_ビール")).toEqual(["100%", "生_びーる"]);
   });
 });
 

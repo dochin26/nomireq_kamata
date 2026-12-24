@@ -262,8 +262,9 @@ export type ShopData = z.output<typeof shopInputSchema>;
 // 検索用の正規化
 // ---------------------------------------------------------------------------
 
-// カタカナ（ァ U+30A1 〜 ヶ U+30F6）。長音「ー」（U+30FC）は対象外
-const KATAKANA = /[ァ-ヶ]/g;
+// カタカナ（ァ U+30A1 〜 ヶ U+30F6）。長音「ー」（U+30FC）は対象外。
+// 「ヷ」〜「ヺ」（U+30F7〜30FA）は対応するひらがながないので変換しない（店名で使われることもまずない）
+const KATAKANA = /[\u30a1-\u30f6]/g;
 const HIRAGANA_OFFSET = 0x60;
 
 /**
@@ -272,6 +273,9 @@ const HIRAGANA_OFFSET = 0x60;
  * - 英字を小文字に（JOY → joy）
  * - カタカナ → ひらがな（ラーメン → らーめん）
  * - 連続する空白（改行・全角空白を含む）を半角空白 1 つにまとめ、前後の空白を除く
+ *
+ * ルールを変えたら、保存済みの search_text は古いルールのままになり検索で当たらなくなるので、
+ * `pnpm db:reindex-search` で全店舗の search_text を作り直すこと。
  */
 export function normalizeForSearch(text: string): string {
   return text
@@ -283,14 +287,33 @@ export function normalizeForSearch(text: string): string {
 }
 
 /**
- * 店舗の検索用文字列（shops.search_text）を作る。店名・紹介文・おすすめメニュー名を対象にする。
- * 項目をまたいで語がつながって誤ってヒットしないよう、改行で区切ってから正規化する
- * （正規化で改行は空白になる）。
+ * 検索語を、正規化したうえで空白区切りの語に分ける（重複は除く）。
+ * 検索では、すべての語を含む店舗だけを出す（AND）。
+ * SQL の LIKE / ILIKE に使うときは、各語の `\`・`%`・`_` をエスケープしてから `'%' || 語 || '%'` で比べること。
+ */
+export function toSearchTerms(query: string): string[] {
+  const normalized = normalizeForSearch(query);
+  return normalized ? [...new Set(normalized.split(" "))] : [];
+}
+
+/**
+ * 店舗の検索用文字列（shops.search_text）を作る。
+ * 店名・紹介文・エリア名・ジャンル名・おすすめメニュー名を対象にする（閲覧者がジャンルやエリアを
+ * キーワード欄に打っても当たるように）。項目をまたいで語がつながって誤ってヒットしないよう、
+ * 改行で区切ってから正規化する（正規化で改行は空白になる）。
+ *
+ * ジャンル名・エリア名を変えたときは、関係する店舗の search_text も作り直すこと。
  */
 export function buildShopSearchText(shop: {
   name: string;
   introduction: string | null;
+  areaName: string | null;
+  genreNames: readonly string[];
   menus: readonly { name: string }[];
 }): string {
-  return normalizeForSearch([shop.name, shop.introduction ?? "", ...shop.menus.map((m) => m.name)].join("\n"));
+  return normalizeForSearch(
+    [shop.name, shop.introduction ?? "", shop.areaName ?? "", ...shop.genreNames, ...shop.menus.map((m) => m.name)].join(
+      "\n",
+    ),
+  );
 }
