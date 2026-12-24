@@ -186,8 +186,18 @@ const shopFields = z.object({
       .max(SHOP_LIMITS.name, `${SHOP_LIMITS.name}文字以内で入力してください`),
     introduction: optionalText(SHOP_LIMITS.introduction),
     address: optionalText(SHOP_LIMITS.address),
-    latitude: z.number().min(-90).max(90).nullish().transform((v) => v ?? null),
-    longitude: z.number().min(-180).max(180).nullish().transform((v) => v ?? null),
+    latitude: z
+      .number("緯度は数値で入力してください")
+      .min(-90, "緯度は -90〜90 の範囲で入力してください")
+      .max(90, "緯度は -90〜90 の範囲で入力してください")
+      .nullish()
+      .transform((v) => v ?? null),
+    longitude: z
+      .number("経度は数値で入力してください")
+      .min(-180, "経度は -180〜180 の範囲で入力してください")
+      .max(180, "経度は -180〜180 の範囲で入力してください")
+      .nullish()
+      .transform((v) => v ?? null),
     googlePlaceId: optionalText(SHOP_LIMITS.googlePlaceId),
     areaId: id.nullish().transform((v) => v ?? null),
     genreIds: uniqueArray(id, SHOP_LIMITS.genres, "ジャンル").default([]),

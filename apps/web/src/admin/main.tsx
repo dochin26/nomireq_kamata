@@ -3,9 +3,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import "../index.css";
+import { AdminLayout } from "./AdminLayout";
 import { RequireAdmin } from "./auth";
-import { DashboardPage } from "./DashboardPage";
 import { LoginPage } from "./LoginPage";
+import { ShopEditPage, ShopNewPage } from "./ShopEditPage";
+import { ShopListPage } from "./ShopListPage";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
@@ -15,7 +17,19 @@ const queryClient = new QueryClient({
 const router = createBrowserRouter(
   [
     { path: "/login", element: <LoginPage /> },
-    { element: <RequireAdmin />, children: [{ path: "/", element: <DashboardPage /> }] },
+    {
+      element: <RequireAdmin />,
+      children: [
+        {
+          element: <AdminLayout />,
+          children: [
+            { path: "/", element: <ShopListPage /> },
+            { path: "/shops/new", element: <ShopNewPage /> },
+            { path: "/shops/:id", element: <ShopEditPage /> },
+          ],
+        },
+      ],
+    },
   ],
   { basename: import.meta.env.DEV ? "/admin" : "/" },
 );

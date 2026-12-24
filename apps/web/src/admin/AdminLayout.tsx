@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { Link, Outlet, useNavigate } from "react-router";
 import { logout } from "./api";
 import { meQueryKey, useMe } from "./auth";
+import { Notice } from "./ui";
 
-/** ログイン後のトップ。店舗管理機能はこの下に追加していく */
-export function DashboardPage() {
+/** ログイン後の画面の共通の枠（ヘッダーとログアウト） */
+export function AdminLayout() {
   const { data: admin } = useMe();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -12,6 +13,7 @@ export function DashboardPage() {
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: () => {
+      queryClient.clear();
       queryClient.setQueryData(meQueryKey, null);
       navigate("/login", { replace: true });
     },
@@ -19,8 +21,10 @@ export function DashboardPage() {
 
   return (
     <div className="min-h-dvh bg-stone-50">
-      <header className="flex items-center justify-between border-b border-stone-200 bg-white px-4 py-3">
-        <h1 className="font-black text-brand-700">蒲田しよか！ 管理</h1>
+      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-stone-200 bg-white px-4 py-3">
+        <Link to="/" className="font-black text-brand-700">
+          蒲田しよか！ 管理
+        </Link>
         <div className="flex items-center gap-3 text-sm">
           <span className="hidden text-stone-500 sm:inline">{admin?.email}</span>
           <button
@@ -34,12 +38,12 @@ export function DashboardPage() {
         </div>
       </header>
       {signOut.isError && (
-        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
-          ログアウトに失敗しました：{signOut.error.message}
-        </p>
+        <div className="mx-auto max-w-3xl px-4 pt-4">
+          <Notice tone="error">ログアウトに失敗しました：{signOut.error.message}</Notice>
+        </div>
       )}
-      <main className="mx-auto max-w-3xl px-4 py-8">
-        <p className="text-stone-600">店舗管理機能は準備中です。</p>
+      <main className="mx-auto max-w-3xl px-4 py-6">
+        <Outlet />
       </main>
     </div>
   );

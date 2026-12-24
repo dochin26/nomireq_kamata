@@ -22,6 +22,6 @@ pnpm dev            # API: http://localhost:8787 / Web: http://localhost:5173
 ## テスト
 
 ```sh
-pnpm test        # 共有スキーマのテストと API の結合テスト（kamata_test DB を使用。マイグレーションは自動で適用）
+pnpm test        # 共有スキーマ・画面のロジックの単体テストと、API の結合テスト（kamata_test DB を使用。マイグレーションは自動で適用）
 pnpm typecheck
 ```
