@@ -9,7 +9,16 @@ export function ShopCard({ shop }: { shop: PublicShopSummary }) {
       {/* 写真がなくてもカードの高さをそろえる */}
       <div className="aspect-[4/3] bg-stone-100">
         {shop.image ? (
-          <img src={shop.image.small} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          <img
+            src={shop.image.small}
+            // 高解像度の画面では大きいサイズを使う。カードは 1 列（画面幅）か、640px 以上で 2 列（本文の幅 768px の半分ほど）
+            srcSet={`${shop.image.small} 600w, ${shop.image.large} 1600w`}
+            sizes="(min-width: 768px) 368px, (min-width: 640px) 50vw, 100vw"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-stone-400">写真なし</div>
         )}
