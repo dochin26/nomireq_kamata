@@ -15,12 +15,13 @@ import { shopImages, shops } from "../db/schema.js";
 import type { ObjectStorage } from "../storage/object-storage.js";
 
 export type ShopImage = { id: number; small: string; large: string };
+export type ImageUrls = Omit<ShopImage, "id">;
 
 const SIZES = { l: IMAGE_LIMITS.largeSize, s: IMAGE_LIMITS.smallSize } as const;
 type Size = keyof typeof SIZES;
 
 /** 配信する URL（/img/<object_key>-<l|s>.webp） */
-export function imageUrls(objectKey: string): { small: string; large: string } {
+export function imageUrls(objectKey: string): ImageUrls {
   return { small: `/img/${objectKey}-s.webp`, large: `/img/${objectKey}-l.webp` };
 }
 
@@ -198,4 +199,22 @@ export async function deleteFilesQuietly(storage: ObjectStorage, objectKeys: rea
   } catch (e) {
     console.error("画像ファイルの削除に失敗しました", objectKeys, e);
   }
+}
+
+/**
+ * 削除し損ねた画像ファイル（DB に行がない shops/ 配下のファイル）を探す。
+ * アップロードは「ファイルを保存 → DB に行を足す」の順なので、保存した直後のファイルは
+ * まだ行がないことがある。olderThan より前に保存されたファイルだけを対象にする。
+ */
+export async function findOrphanImageFiles(db: DbExecutor, storage: ObjectStorage, olderThan: Date): Promise<string[]> {
+  const files = await storage.list("shops/");
+  const known = new Set((await db.select({ objectKey: shopImages.objectKey }).from(shopImages)).map((r) => r.objectKey));
+  return files
+    .filter((f) => {
+      const match = IMAGE_FILE_PATTERN.exec(f.key);
+      // アプリが作る形でないファイルには触らない
+      return match !== null && !known.has(match[1]!) && f.lastModified < olderThan;
+    })
+    .map((f) => f.key)
+    .sort();
 }
