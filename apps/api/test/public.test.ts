@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
-import { areas, genres, shopGenres, shopImages, shops } from "../src/db/schema.js";
+import { areas, genres, shopGenres, shopImages, shopMenus, shops } from "../src/db/schema.js";
 import { seedMasters } from "../src/db/seed.js";
 import { loadEnv } from "../src/env.js";
 import { TEST_DATABASE_URL } from "./global-setup.js";
@@ -260,6 +260,87 @@ describe("店舗の検索（/shops）", () => {
       expect(res.headers.get("cache-control"), query).toBeNull();
     }
     expect((await get("/shops")).headers.get("cache-control")).toBe("public, max-age=60");
+  });
+});
+
+describe("店舗の詳細（/shops/:id）", () => {
+  it("公開中の店舗の詳細を返す（写真・メニューは並び順。管理用の項目と訪問日は返さない）", async () => {
+    const shop = await insertShop({
+      name: "蒲田酒場",
+      genres: ["snack", "chinese"],
+      extra: {
+        hasKaraoke: true,
+        karaokeModels: ["unknown"],
+        seatTypes: ["counter"],
+        budgetDinner: "2000_3000",
+        businessHours: "17:00〜24:00",
+        websiteUrl: "https://example.com/",
+        instagramUrl: "https://www.instagram.com/kamata/",
+        visitedOn: "2026-12-10",
+      },
+    });
+    const key = (n: number) => `shops/${shop.id}/0000000${n}-0000-4000-8000-000000000000`;
+    await db.insert(shopImages).values([
+      { shopId: shop.id, objectKey: key(1), sortOrder: 20 },
+      { shopId: shop.id, objectKey: key(2), sortOrder: 10 },
+    ]);
+    await db.insert(shopMenus).values([
+      { shopId: shop.id, name: "ハイボール", price: 400, sortOrder: 20 },
+      { shopId: shop.id, name: "羽根つき餃子", comment: "名物", price: null, sortOrder: 10 },
+    ]);
+
+    const res = await get(`/shops/${shop.id}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+    const body = await res.text();
+    expect(body).not.toContain("2026-12-10");
+    expect(JSON.parse(body).shop).toEqual({
+      id: shop.id,
+      name: "蒲田酒場",
+      introduction: "蒲田酒場の紹介文",
+      area: { slug: "higashiguchi", name: "東口" },
+      genres: [
+        { slug: "chinese", name: "中華" },
+        { slug: "snack", name: "スナック" },
+      ],
+      seatTypes: ["counter"],
+      hasKaraoke: true,
+      karaokeModels: ["unknown"],
+      budgetLunch: null,
+      budgetDinner: "2000_3000",
+      visited: true,
+      firstPublishedAt: "2026-12-01T00:00:00.000Z",
+      address: "東京都大田区蒲田5丁目",
+      latitude: 35.56,
+      longitude: 139.71,
+      businessHours: "17:00〜24:00",
+      regularHoliday: null,
+      links: { website: "https://example.com/", instagram: "https://www.instagram.com/kamata/", x: null, tabelog: null },
+      images: [
+        { small: `/img/${key(2)}-s.webp`, large: `/img/${key(2)}-l.webp` },
+        { small: `/img/${key(1)}-s.webp`, large: `/img/${key(1)}-l.webp` },
+      ],
+      menus: [
+        { name: "羽根つき餃子", comment: "名物", price: null },
+        { name: "ハイボール", comment: null, price: 400 },
+      ],
+    });
+  });
+
+  it("地図（Maps Embed API の iframe）の読み込み先だけを CSP で許す", async () => {
+    const csp = (await get("/masters")).headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("frame-src https://www.google.com");
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+  });
+
+  it("下書き・存在しない店舗・数値でない ID は 404（キャッシュさせない）", async () => {
+    const draft = await insertShop({ name: "下書きの店", published: false });
+    for (const path of [`/shops/${draft.id}`, "/shops/999999", "/shops/99999999999999999999", "/shops/abc", "/shops/1.5"]) {
+      const res = await get(path);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("cache-control"), path).toBeNull();
+    }
   });
 });
 

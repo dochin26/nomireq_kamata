@@ -39,7 +39,7 @@ app (Hono / Node LTS)
 | セッション | ランダムトークンを Cookie に保存（httpOnly / Secure / SameSite=Strict、本番は `__Host-` 接頭辞）。DB にはトークンの SHA-256 ハッシュのみ保存。有効期限 7 日 |
 | ブルートフォース対策 | 同一 IP（`CF-Connecting-IP`）または同一メールで 15 分間に 5 回失敗するとロック。判定と記録はメール・IP 単位の advisory lock で直列化。試行記録は 24 時間で削除。**メール単位のロックは第三者が管理者を締め出す手段にもなるため、管理用ホストへのアクセスが前段で制限されていることが前提** |
 | CSRF | ①セッション Cookie が SameSite=Strict ②Hono `csrf` ミドルウェア（フォーム送信と同じ Content-Type のときだけ Origin を検証。JSON は対象外）③JSON API は Content-Type が JSON 以外を 400 にし、CORS は許可しない。API を追加するときはこの前提を崩さない |
-| CSP | `default-src 'self'` 基調の厳しめの CSP。Google Maps 導入時に必要なオリジンを追加 |
+| CSP | `default-src 'self'` 基調の厳しめの CSP。店舗詳細の地図（Maps Embed API の iframe）のため `frame-src https://www.google.com` だけを足す |
 | パスワード変更 | `pnpm admin:create` で既存のメールアドレスを指定すると、パスワードを更新し、その管理者のセッションをすべて無効化 |
 | 多層防御 | 管理ホストへのリクエストは `Cf-Access-Jwt-Assertion` を検証（本番のみ） |
 | API | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/me` |
@@ -111,13 +111,18 @@ app (Hono / Node LTS)
     - `GET /api/public/masters`: 公開サイトに出すエリア・ジャンル（表示中のものと、非表示でも公開中の店舗が使っているもの）と公開中の店舗の数
     - `GET /api/public/shops/latest?limit=&area=`: 公開中の店舗の新着（既定 6 件・最大 24 件）。管理用の項目（search_text・google_place_id・更新日時など）は返さない
     - `GET /api/public/areas/:slug/genres`: その地域で選べるジャンル（出すジャンルは masters と同じ）と、その地域の公開中の店舗の数。公開サイトに出ない地域は 404
+    - `GET /api/public/shops/:id`: 公開中の店舗の詳細（写真・おすすめメニューは並び順）。下書き・存在しない店舗は 404
     - `GET /api/public/shops?area=&genre=&seat=&karaoke=&model=&q=&page=`: 店舗の検索（6. 検索仕様。初公開日時の新しい順、1 ページ 12 件・100 ページまで）。複数選べる条件はカンマ区切り。画面の URL（`/shops?…`）と同じ形で、URL を共有すると同じ結果になる。不正な値は 400
     - 訪問日は公開しない（管理者がいつどの店にいたかが分かってしまうため）。公開側には訪問済みかどうか（`visited`）だけを返し、日付は管理画面だけで使う
     - 公開用 API は 1 分キャッシュさせる（`Cache-Control: public, max-age=60`。店舗を更新してから公開サイトに反映されるまで最大 1 分）
 - 存在しないページは「ページが見つかりません」を表示する
 - 店舗一覧（`/shops?…`）: 絞り込み結果、ページネーション
   - 存在しないエリア・ジャンルの URL は、その条件を外して検索し、外したことを表示する
-- 店舗詳細: 写真、おすすめメニュー、店舗情報（カラオケの有無・機種。機種不明は「機種不明」と表示。公開中の店舗は CHECK 制約で必ず あり / なし が入っており、未確認は下書きのみ）、訪問済みバッジ（訪問済みかどうかだけ。訪問日は出さない）、Google Map
+- 店舗詳細（`/shops/:id`）: 写真、おすすめメニュー、店舗情報（カラオケの有無・機種。機種不明は「機種不明」と表示。公開中の店舗は CHECK 制約で必ず あり / なし が入っており、未確認は下書きのみ）、各種リンク、訪問済みバッジ（訪問済みかどうかだけ。訪問日は出さない。#12）、Google Map
+  - 下書き・存在しない店舗・数値でない ID は「お店が見つかりません」（下書きがあることも分からないようにする）
+  - 未入力の項目（営業時間・定休日・席・予算・リンク・メニューなど）は表示しない
+  - 地図は Maps Embed API の iframe で、緯度経度にピンを立てる。API キーはビルド時の環境変数 `VITE_GOOGLE_MAPS_EMBED_KEY`（ブラウザから見えるキーなので、Google Cloud 側で Maps Embed API だけ・公開サイトのドメインからだけに制限する）。キーがなければ埋め込まず「Google マップで開く」のリンクだけを出す
+  - サイト全体は Referrer を送らない設定なので、キーをドメインで制限できるよう、地図の iframe だけはオリジンを送る（`referrerpolicy="strict-origin-when-cross-origin"`）
 
 ### 管理
 - ログイン

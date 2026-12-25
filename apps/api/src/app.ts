@@ -46,7 +46,8 @@ export function createApp({ db, env, verifyAccess, storage = null }: AppDeps) {
   app.use(
     "*",
     secureHeaders({
-      // SPA は同一オリジンのスクリプト・スタイル・API だけを使う。Google Maps 導入時はその分を足す
+      // SPA は同一オリジンのスクリプト・スタイル・API だけを使う。
+      // 店舗詳細の地図は Google の Maps Embed API（iframe）で出すので、その読み込み先だけを許す
       contentSecurityPolicy: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
@@ -57,6 +58,7 @@ export function createApp({ db, env, verifyAccess, storage = null }: AppDeps) {
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
+        frameSrc: ["https://www.google.com"],
         frameAncestors: ["'none'"],
       },
     }),

@@ -8,6 +8,12 @@ export function karaokeLabel(shop: Pick<PublicShopSummary, "hasKaraoke" | "karao
   return `カラオケ ${shop.karaokeModels.map((m) => KARAOKE_MODEL_LABELS[m]).join("・")}`;
 }
 
+/** 店舗詳細のカラオケの欄（「あり（DAM・JOYSOUND）」「あり（機種不明）」「なし」） */
+export function karaokeDetailLabel(shop: Pick<PublicShopSummary, "hasKaraoke" | "karaokeModels">): string {
+  if (!shop.hasKaraoke) return "なし";
+  return `あり（${shop.karaokeModels.map((m) => KARAOKE_MODEL_LABELS[m]).join("・")}）`;
+}
+
 /** 予算の表示（夜を先に。どちらもなければ null） */
 export function budgetLabel(shop: Pick<PublicShopSummary, "budgetLunch" | "budgetDinner">): string | null {
   const parts = [
@@ -20,4 +26,9 @@ export function budgetLabel(shop: Pick<PublicShopSummary, "budgetLunch" | "budge
 /** 席タイプの表示（なければ null） */
 export function seatLabel(shop: Pick<PublicShopSummary, "seatTypes">): string | null {
   return shop.seatTypes.length > 0 ? shop.seatTypes.map((s) => SEAT_TYPE_LABELS[s]).join("・") : null;
+}
+
+/** メニューの価格（税込。なければ null） */
+export function priceLabel(price: number | null): string | null {
+  return price === null ? null : `${price.toLocaleString("ja-JP")}円`;
 }
