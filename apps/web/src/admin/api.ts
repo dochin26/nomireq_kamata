@@ -157,7 +157,7 @@ export async function deleteShopImage(shopId: number, imageId: number): Promise<
 }
 
 // ---------------------------------------------------------------------------
-// 住所の補完（Google は API サーバーから呼ぶ。キーはブラウザに出さない）
+// Google の場所の連携（Google は API サーバーから呼ぶ。キーはブラウザに出さない。住所・緯度経度は保存しない）
 // ---------------------------------------------------------------------------
 
 export type PlaceSuggestion = InferResponseType<typeof admin.places.autocomplete.$get, 200>["suggestions"][number];

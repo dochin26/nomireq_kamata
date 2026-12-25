@@ -28,7 +28,7 @@ app (Hono / Node LTS)
 | 型共有 | Hono RPC (`hc`) |
 | DB | PostgreSQL 19 |
 | 画像 | S3 互換オブジェクトストレージ、アップロード時に sharp で WebP 変換（大・小 2 サイズ） |
-| 地図 | Google Maps（公開サイトの表示。Maps Embed API）、Google Places API (New)・Geocoding API（登録時の店名→住所・緯度経度の補完。API サーバーから呼ぶ）、Leaflet + OpenStreetMap（管理画面で位置を選ぶ地図） |
+| 地図 | Google Maps（公開サイトの表示は Maps Embed API、管理画面で位置を選ぶ地図は Maps JavaScript API）、Google Places API (New)・Geocoding API（登録時の店名→場所の連携、住所の位置の参考。API サーバーから呼ぶ） |
 
 ## 3. 管理者認証
 
@@ -39,7 +39,7 @@ app (Hono / Node LTS)
 | セッション | ランダムトークンを Cookie に保存（httpOnly / Secure / SameSite=Strict、本番は `__Host-` 接頭辞）。DB にはトークンの SHA-256 ハッシュのみ保存。有効期限 7 日 |
 | ブルートフォース対策 | 同一 IP（`CF-Connecting-IP`）または同一メールで 15 分間に 5 回失敗するとロック。判定と記録はメール・IP 単位の advisory lock で直列化。試行記録は 24 時間で削除。**メール単位のロックは第三者が管理者を締め出す手段にもなるため、管理用ホストへのアクセスが前段で制限されていることが前提** |
 | CSRF | ①セッション Cookie が SameSite=Strict ②Hono `csrf` ミドルウェア（フォーム送信と同じ Content-Type のときだけ Origin を検証。JSON は対象外）③JSON API は Content-Type が JSON 以外を 400 にし、CORS は許可しない。API を追加するときはこの前提を崩さない |
-| CSP | `default-src 'self'` 基調の厳しめの CSP。公開サイトは店舗詳細の地図（Maps Embed API の iframe）のため `frame-src https://www.google.com` だけ、管理画面は位置を選ぶ地図の画像のため `img-src https://tile.openstreetmap.org` だけを足す |
+| CSP | `default-src 'self'` 基調の厳しめの CSP。公開サイトは店舗詳細の地図（Maps Embed API の iframe）のため `frame-src https://www.google.com` だけを足す。管理画面は Maps JavaScript API のため、Google の案内どおりのリクエストごとの nonce を使う CSP（`'strict-dynamic'`）にし、Google の画像・通信・フォントの読み込み先を足す。管理画面だけ Referrer はオリジンを送る（キーをドメインで制限するため） |
 | パスワード変更 | `pnpm admin:create` で既存のメールアドレスを指定すると、パスワードを更新し、その管理者のセッションをすべて無効化 |
 | 多層防御 | 管理ホストへのリクエストは `Cf-Access-Jwt-Assertion` を検証（本番のみ） |
 | API | `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/me` |
@@ -143,12 +143,16 @@ app (Hono / Node LTS)
   - 数値でない ID や存在しない店舗の URL は「店舗が見つかりません」と表示する
   - カラオケを「あり」以外にしたら機種の選択を空にする。「機種不明」とほかの機種は同時に選べない
   - エリア・ジャンルの選択肢は、表示中の項目と、その店舗で既に選ばれている非表示の項目だけ
-  - 住所の補完（Google Places）: 店名を入力すると、入力が止まってから Google の場所の候補を出す（蒲田駅の近くを優先）。選ぶと住所・緯度・経度・`google_place_id` が入る
-    - Google は API サーバーから呼び（`GET /api/admin/places/autocomplete`・`/places/details`・`/geocode`）、キー（`GOOGLE_MAPS_SERVER_KEY`）はブラウザに出さない。キーがなければ 503 で、候補と「住所から求める」は使えない（ほかは使える）
+  - Google の利用規約により、Google（Places・Geocoding）から取った住所・緯度経度は店舗に保存しない（期限なしに保存してよいのは `place_id` だけ。緯度経度の一時的な保存も 30 日まで。Google 以外の地図と組み合わせてもいけない）。住所・緯度経度は管理者が入力する・Google の地図で置く・現在地を使うのどれかで決める
+  - Google の場所の連携（Places）: 店名を入力すると、入力が止まってから Google の場所の候補を出す（蒲田駅の近くを優先）。選ぶと `google_place_id` だけが入り、Google の店名・住所は参考として表示し、地図に参考の印（灰色）を出す
+    - Google は API サーバーから呼び（`GET /api/admin/places/autocomplete`・`/places/details`・`/geocode`）、キー（`GOOGLE_MAPS_SERVER_KEY`。Places API (New)・Geocoding API だけに制限し、呼び出し元をサーバーに絞る）はブラウザに出さない。キーがなければ 503 で、候補と「住所の位置を地図で見る」は使えない（ほかは使える）
+    - Geocoding API だけはキーを URL のクエリで送る形なので、その URL はログやエラーの文言に出さない
     - 候補の表示から詳細の取得までは同じセッショントークンにまとめる（1 回の検索として数えてもらう）
     - ほかの店舗で登録済みの場所は、候補に「登録済み」と出して選べないようにする（同じ場所は 1 店舗だけ）
-    - 住所は国名と郵便番号を外して入れる。選んだ後も手で直せる。「連携を外す」で `google_place_id` だけを空にできる
-  - 緯度・経度の入力: 「住所から求める」（Geocoding API）/「現在地を使う」（ブラウザの位置情報）/ 地図をタップ・ピンを動かす（Leaflet + OpenStreetMap）。数値の欄で直接直すこともできる。小数 7 桁に丸める
+    - 「連携を外す」で `google_place_id` だけを空にできる
+  - 緯度・経度の入力: Google の地図（Maps JavaScript API）をタップする・ピンを動かす /「現在地を使う」（ブラウザの位置情報）/ 数値の欄で直接入力。小数 7 桁に丸める
+    - 「住所の位置を地図で見る」（Geocoding API）は、入力した住所の位置に参考の印を出すだけで、緯度経度は入れない
+    - 地図のキーはビルド時の環境変数 `VITE_GOOGLE_MAPS_BROWSER_KEY`（Maps JavaScript API だけ・管理画面のドメインからだけに制限する）。高度なマーカーの地図 ID は `VITE_GOOGLE_MAPS_MAP_ID`（なければ Google の開発用の ID）。キーがなければ地図は出さない
   - 訪問日は日付で入力する（「今日」で今日の日付、「未訪問に戻す」で空にする）。未来の日付は選べない
 - ジャンル・エリア管理（`/masters`。追加・名前の変更・並び替え・削除・表示 / 非表示）
   - 追加時に slug（公開サイトの URL に使う英数字。英小文字・数字をハイフンでつなぐ）を手で入力する。

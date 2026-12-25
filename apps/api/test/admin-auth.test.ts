@@ -197,14 +197,28 @@ describe("本番設定", () => {
     expect(res.status).toBe(403);
   });
 
-  it("CSP: 管理用ホストは地図の画像（OpenStreetMap）だけ、公開ホストは地図の iframe（Google）だけを足す", async () => {
-    const admin = (await app.request("https://kamata-admin.example.com/api/admin/me", { headers: adminHeaders })).headers.get("content-security-policy")!;
-    const pub = (await app.request("https://kamata.example.com/api/health", { headers: { host: "kamata.example.com" } })).headers.get("content-security-policy")!;
-    expect(admin).toContain("img-src 'self' data: https://tile.openstreetmap.org");
-    expect(admin).toContain("frame-src 'none'");
-    expect(admin).toContain("script-src 'self'");
-    expect(pub).toContain("img-src 'self' data:;");
-    expect(pub).toContain("frame-src https://www.google.com");
+  it("CSP: 管理用ホストは Google の地図のため nonce を使う形、公開ホストは地図の iframe（Google）だけを足す", async () => {
+    const adminCsp = async () =>
+      (await app.request("https://kamata-admin.example.com/api/admin/me", { headers: adminHeaders })).headers;
+    const first = await adminCsp();
+    const csp = first.get("content-security-policy")!;
+    const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(csp).toContain(`script-src 'nonce-${nonce}' 'strict-dynamic'`);
+    expect(csp).toContain(`style-src 'self' 'nonce-${nonce}'`);
+    expect(csp).toContain("img-src 'self' data: https://*.googleapis.com");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(first.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+    // nonce はリクエストごとに変わる
+    expect((await adminCsp()).get("content-security-policy")).not.toContain(nonce);
+
+    const pub = await app.request("https://kamata.example.com/api/health", { headers: { host: "kamata.example.com" } });
+    const pubCsp = pub.headers.get("content-security-policy")!;
+    expect(pubCsp).toContain("script-src 'self';");
+    expect(pubCsp).toContain("img-src 'self' data:;");
+    expect(pubCsp).toContain("frame-src https://www.google.com");
+    expect(pubCsp).not.toContain("nonce");
+    expect(pub.headers.get("referrer-policy")).toBe("no-referrer");
   });
 
   it("公開ホストからの管理 API は 404", async () => {

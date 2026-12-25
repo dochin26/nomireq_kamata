@@ -3,7 +3,7 @@
 /** 地図の最初の中心（JR 蒲田駅のあたり） */
 export const KAMATA_CENTER = { latitude: 35.5626, longitude: 139.716 } as const;
 
-/** 緯度経度を小数 7 桁（約 1cm）に丸める。地図のタップで出る長い小数を入力欄に入れないため */
+/** 緯度経度を小数 7 桁（約 1cm）に丸める。地図のタップ・現在地で出る長い小数を入力欄に入れないため */
 export function roundCoordinate(value: number): number {
   return Math.round(value * 1e7) / 1e7;
 }

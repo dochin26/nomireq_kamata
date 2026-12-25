@@ -6,7 +6,8 @@ const MIN_LENGTH = 2;
 const DEBOUNCE_MS = 400;
 
 /**
- * 店名の入力から Google の場所の候補を出し、選ぶと onSelect に住所・緯度経度・場所の ID を渡す。
+ * 店名の入力から Google の場所の候補を出し、選ぶと onSelect に場所の詳細を渡す
+ * （保存するのは場所の ID だけ。住所・緯度経度は Google の利用規約により保存せず、地図の参考にだけ使う）。
  * 入力が止まってから問い合わせる（打つたびに問い合わせると料金がかさむため）。
  * 候補の表示から詳細の取得までは同じ session（1 回の検索）にまとめる。
  */
@@ -66,7 +67,7 @@ export function PlaceSuggest({
   return (
     <div className="mt-1 rounded-lg border border-stone-200 bg-white shadow-sm">
       <div className="flex items-center justify-between px-3 py-1.5 text-xs text-stone-500">
-        <span>Google の候補（選ぶと住所・緯度・経度が入ります）</span>
+        <span>Google の候補（選ぶと Google の場所と連携します）</span>
         <button type="button" className="underline-offset-2 hover:underline" onClick={onClose}>
           閉じる
         </button>

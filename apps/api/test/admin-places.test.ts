@@ -160,7 +160,7 @@ describe("Google の API の呼び方", () => {
     return { impl, requests };
   }
 
-  it("候補: Places API (New) に、蒲田の近くを優先して日本語で頼む。キーはヘッダーで送る", async () => {
+  it("候補: Places API (New) に、蒲田の近くを優先して日本語で頼む。キーはヘッダーで送り、URL には入れない", async () => {
     const { impl, requests } = fakeFetch({
       suggestions: [
         {
@@ -206,6 +206,8 @@ describe("Google の API の呼び方", () => {
     const ok = fakeFetch({ status: "OK", results: [{ geometry: { location: { lat: 35.56, lng: 139.71 } } }] });
     expect(await createGooglePlacesClient("k", ok.impl).geocode("東京都大田区蒲田5丁目")).toEqual({ latitude: 35.56, longitude: 139.71 });
     expect(new URL(ok.requests[0]!.url).searchParams.get("region")).toBe("jp");
+    // Geocoding API だけはキーを URL のクエリで送る形（Google がこの形を求めるため）
+    expect(new URL(ok.requests[0]!.url).searchParams.get("key")).toBe("k");
 
     expect(await createGooglePlacesClient("k", fakeFetch({ status: "ZERO_RESULTS", results: [] }).impl).geocode("x")).toBeNull();
     await expect(
@@ -214,6 +216,11 @@ describe("Google の API の呼び方", () => {
     await expect(createGooglePlacesClient("k", fakeFetch({ error: { message: "x" } }, 403).impl).autocomplete("a", "s")).rejects.toBeInstanceOf(
       PlacesApiError,
     );
+    // 失敗の文言に、キーの入った URL を含めない
+    const denied = await createGooglePlacesClient("secret-key", fakeFetch({ status: "REQUEST_DENIED" }).impl)
+      .geocode("x")
+      .catch((e: Error) => e.message);
+    expect(denied).not.toContain("secret-key");
   });
 
   it("住所の整形", () => {

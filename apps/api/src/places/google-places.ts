@@ -1,6 +1,10 @@
 /**
- * Google の Places API (New)・Geocoding API を API サーバーから呼ぶ（管理画面の住所の補完用）。
+ * Google の Places API (New)・Geocoding API を API サーバーから呼ぶ（管理画面の場所の連携用）。
  * キーはサーバーの環境変数（GOOGLE_MAPS_SERVER_KEY）だけに置き、ブラウザには出さない。
+ *
+ * Google の利用規約により、ここで取った住所・緯度経度は店舗に保存しない（保存してよいのは place_id だけ。
+ * 緯度経度の一時的な保存も 30 日まで）。管理画面では Google の地図の上に参考として出すだけにし、
+ * 店舗の住所・緯度経度は管理者が入力する・地図で置く・現在地を使うのどれかで決める。
  * テストでは fetch を差し替えて、Google には問い合わせない。
  */
 
@@ -107,6 +111,8 @@ export function createGooglePlacesClient(apiKey: string, fetchImpl: Fetch = fetc
     },
 
     async geocode(address) {
+      // Geocoding API はキーを URL のクエリで受け取る形なので、ここだけはキーが URL に入る（サーバーからの呼び出しなので
+      // ブラウザには出ない）。キーが残らないよう、この URL はログやエラーの文言に出さないこと
       const params = new URLSearchParams({ address, key: apiKey, language: "ja", region: "jp" });
       const { status, body } = await call<{
         status: string;

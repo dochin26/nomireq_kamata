@@ -13,7 +13,7 @@ import {
 import { type ChangeEvent, useState } from "react";
 import { ApiError, geocodeAddress, type Masters } from "./api";
 import { geolocationErrorMessage, roundCoordinate } from "./location";
-import { LocationMap } from "./LocationMap";
+import { GoogleLocationMap, type ReferencePosition } from "./GoogleLocationMap";
 import { PlaceSuggest } from "./PlaceSuggest";
 import {
   moveMenu,
@@ -45,13 +45,17 @@ export function ShopForm({ form, onChange, errors, masters, disabled, shopId }: 
   const [suggesting, setSuggesting] = useState(false);
   const [locating, setLocating] = useState<"address" | "current" | null>(null);
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
+  // Google の情報（候補・住所から求めた位置）。Google の利用規約により保存しないので、地図の参考の印と文言にだけ使う
+  const [reference, setReference] = useState<(ReferencePosition & { address?: string }) | null>(null);
   const setPosition = (p: { latitude: number; longitude: number }) => onChange((f) => ({ ...f, latitude: p.latitude, longitude: p.longitude }));
 
   async function locateFromAddress() {
     setLocating("address");
     setLocationMessage(null);
     try {
-      setPosition(await geocodeAddress(form.address));
+      const location = await geocodeAddress(form.address);
+      setReference({ ...location, label: form.address });
+      setLocationMessage("地図の灰色の印が、住所から求めた位置です。地図で確かめて、タップしてピンを置いてください");
     } catch (e) {
       setLocationMessage(e instanceof ApiError ? e.message : "住所から位置を求められませんでした");
     } finally {
@@ -115,15 +119,11 @@ export function ShopForm({ form, onChange, errors, masters, disabled, shopId }: 
             currentShopId={shopId}
             onClose={() => setSuggesting(false)}
             onSelect={(place) => {
+              // Google の利用規約により、保存してよいのは場所の ID だけ。住所・緯度経度は参考として見せるだけにする
               setSuggesting(false);
-              setLocationMessage(null);
-              onChange((f) => ({
-                ...f,
-                address: place.address,
-                latitude: place.latitude,
-                longitude: place.longitude,
-                googlePlaceId: place.placeId,
-              }));
+              set("googlePlaceId")(place.placeId);
+              setReference({ latitude: place.latitude, longitude: place.longitude, label: place.name, address: place.address });
+              setLocationMessage("Google の場所と連携しました。住所を入力し、地図の灰色の印を見ながら、タップしてピンを置いてください");
             }}
           />
         </Field>
@@ -216,26 +216,32 @@ export function ShopForm({ form, onChange, errors, masters, disabled, shopId }: 
               onClick={locateFromAddress}
               disabled={locating !== null || form.address.trim() === ""}
             >
-              {locating === "address" ? "求めています…" : "住所から求める"}
+              {locating === "address" ? "探しています…" : "住所の位置を地図で見る"}
             </button>
             <button type="button" className={buttonClass.small} onClick={locateFromCurrentPosition} disabled={locating !== null}>
               {locating === "current" ? "取得しています…" : "現在地を使う"}
             </button>
           </div>
           {locationMessage && <p className="text-xs text-amber-700">{locationMessage}</p>}
-          <LocationMap latitude={form.latitude} longitude={form.longitude} onPick={setPosition} disabled={disabled} />
+          {reference && (
+            <p className="rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-600">
+              参考（Google の情報。保存しません）: {reference.label}
+              {reference.address ? `／${reference.address}` : ""}
+            </p>
+          )}
+          <GoogleLocationMap latitude={form.latitude} longitude={form.longitude} reference={reference} onPick={setPosition} disabled={disabled} />
           <p className="text-xs text-stone-500">地図をタップするか、ピンを動かすと緯度・経度が入ります。入力欄で直接直すこともできます。</p>
         </div>
         <Field label="Google の場所" errors={errorsFor(errors, "googlePlaceId")}>
           {form.googlePlaceId ? (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-stone-700">連携済み（店名の候補から選んだ場所）</span>
+              <span className="text-stone-700">連携済み（公開サイトの地図に、Google の店名・営業時間などが出ます）</span>
               <button type="button" className={buttonClass.small} onClick={() => set("googlePlaceId")(null)}>
                 連携を外す
               </button>
             </div>
           ) : (
-            <p className="text-sm text-stone-500">未連携（店名を入力して Google の候補から選ぶと連携します）</p>
+            <p className="text-sm text-stone-500">未連携（店名を入力して Google の候補から選ぶと連携します。住所・緯度経度は入りません）</p>
           )}
         </Field>
       </Section>

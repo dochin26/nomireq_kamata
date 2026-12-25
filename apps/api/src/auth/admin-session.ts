@@ -4,7 +4,8 @@ import { createMiddleware } from "hono/factory";
 import type { Db } from "../db/client.js";
 import { findSessionAdmin, type SessionAdmin } from "./session.js";
 
-export type AdminEnv = { Variables: { admin: SessionAdmin } };
+/** secureHeadersNonce は CSP の nonce（管理画面の HTML に入れる。secure-headers ミドルウェアが作る） */
+export type AdminEnv = { Variables: { admin: SessionAdmin; secureHeadersNonce?: string } };
 
 export const ADMIN_SESSION_COOKIE = "kamata_admin_session";
 

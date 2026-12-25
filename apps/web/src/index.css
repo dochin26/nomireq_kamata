@@ -7,16 +7,3 @@
   --color-brand-600: #c2410c;
   --color-brand-700: #9a3412;
 }
-
-/* 管理画面の地図（Leaflet）の店舗のピン。画像を使わず CSS で描く。
-   Leaflet はピンの要素の transform で位置を決めるので、要素そのものは回さず、中の疑似要素だけを回す */
-.shop-pin::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50% 50% 50% 0;
-  background: var(--color-brand-600);
-  border: 2px solid #fff;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
-  rotate: -45deg;
-}

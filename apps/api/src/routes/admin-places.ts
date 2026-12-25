@@ -18,7 +18,7 @@ const invalid = (result: { success: boolean }, c: { json: (body: unknown, status
 };
 
 /**
- * 住所の補完の管理 API（/api/admin/places 配下）。Google は API サーバーから呼び、キーはブラウザに出さない。
+ * Google の場所の連携の管理 API（/api/admin/places 配下）。Google は API サーバーから呼び、キーはブラウザに出さない。
  * ログイン確認は app.ts で /api/admin 全体にかけている。キーがなければ 503
  */
 export function createAdminPlaceRoutes(db: Db, places: PlacesClient | null) {

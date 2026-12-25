@@ -2,7 +2,7 @@ import { IMAGE_LIMITS } from "@kamata/shared";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { csrf } from "hono/csrf";
-import { secureHeaders } from "hono/secure-headers";
+import { NONCE, secureHeaders } from "hono/secure-headers";
 import { type AdminEnv, createRequireAdmin, readSessionToken } from "./auth/admin-session.js";
 import type { AccessVerifier } from "./auth/cf-access.js";
 import type { Db } from "./db/client.js";
@@ -25,12 +25,9 @@ export type AppDeps = {
   verifyAccess?: AccessVerifier;
   /** 店舗画像の保存先。未指定なら画像のアップロード・配信は 503 / 404 */
   storage?: ObjectStorage | null;
-  /** Google の住所の補完。未指定なら候補の表示と住所からの位置の取得は 503 */
+  /** Google の場所の連携。未指定なら候補の表示と住所の位置の取得は 503 */
   places?: PlacesClient | null;
 };
-
-/** 管理画面の地図の画像（OpenStreetMap のタイル）の配信元 */
-export const OSM_TILE_ORIGIN = "https://tile.openstreetmap.org";
 
 /** 店舗画像のキャッシュの期間（1 日）。URL はアップロードごとに変わるが、削除した写真が長く残らないよう短めにする */
 export const IMAGE_CACHE_SECONDS = 24 * 60 * 60;
@@ -65,10 +62,24 @@ export function createApp({ db, env, verifyAccess, storage = null, places = null
   };
   // 公開サイト: 店舗詳細の地図は Google の Maps Embed API（iframe）で出すので、その読み込み先だけを許す
   const publicHeaders = secureHeaders({ contentSecurityPolicy: { ...baseCsp, frameSrc: ["https://www.google.com"] } });
-  // 管理画面: 店舗の位置を選ぶ地図（Leaflet）の地図画像（OpenStreetMap のタイル）だけを許す。
-  // Google は API サーバーから呼ぶので、ブラウザから Google には繋がない
+  // 管理画面: 店舗の位置を選ぶ地図に Google の Maps JavaScript API を使う。Google が勧める、リクエストごとの nonce を使う
+  // 厳しい CSP にする（nonce を付けたスクリプトと、そこから読み込まれたものだけを動かす。'strict-dynamic'）。
+  // HTML の <script>・<link rel="stylesheet"> には index.ts で同じ nonce を入れる。
+  // 'unsafe-eval'・blob: と Google の画像・通信・フォントの読み込み先は Google の案内のとおり（管理用ホストだけ）。
+  // https: は 'strict-dynamic' を知らない古いブラウザ向けの予備で、対応するブラウザでは無視される
   const adminHeaders = secureHeaders({
-    contentSecurityPolicy: { ...baseCsp, imgSrc: [...baseCsp.imgSrc, OSM_TILE_ORIGIN], frameSrc: ["'none'"] },
+    contentSecurityPolicy: {
+      ...baseCsp,
+      scriptSrc: [NONCE, "'strict-dynamic'", "'unsafe-eval'", "https:", "blob:"],
+      styleSrc: ["'self'", NONCE, "https://fonts.googleapis.com"],
+      imgSrc: ["'self'", "data:", "https://*.googleapis.com", "https://*.gstatic.com", "*.google.com", "*.googleusercontent.com"],
+      connectSrc: ["'self'", "https://*.googleapis.com", "*.google.com", "https://*.gstatic.com", "data:", "blob:"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com"],
+      frameSrc: ["*.google.com"],
+      workerSrc: ["blob:"],
+    },
+    // API キーを管理用ホストのドメインに制限して使うため、Google への通信にはオリジンを送る（公開サイトは no-referrer のまま）
+    referrerPolicy: "strict-origin-when-cross-origin",
   });
   app.use("*", (c, next) =>
     (adminHost !== undefined && hostOf(c.req.header("host")) === adminHost ? adminHeaders : publicHeaders)(c, next),

@@ -28,8 +28,8 @@ const envSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   /**
-   * 管理画面の住所の補完に使う Google の API キー（Places API (New)・Geocoding API）。API サーバーからだけ使い、ブラウザには出さない。
-   * 未設定なら候補の表示と住所からの位置の取得は 503（現在地・地図・手入力は使える）
+   * 管理画面の Google の場所の連携に使う API キー（Places API (New)・Geocoding API）。API サーバーからだけ使い、ブラウザには出さない。
+   * 未設定なら候補の表示と住所の位置の取得は 503（現在地・地図・手入力は使える）
    */
   GOOGLE_MAPS_SERVER_KEY: z.string().min(1).optional(),
   /** バケット名をホスト名ではなくパスに入れる（多くの S3 互換ストレージで必要） */
