@@ -6,7 +6,7 @@
  *   （非表示は管理画面の選択肢だけに効き、公開中の店舗が使っている間は公開サイトに出す。docs/spec.md）
  */
 import { toSearchTerms, type BudgetRange, type KaraokeModel, type PublicSearch, type SeatType } from "@kamata/shared";
-import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
 import { areas, genres, shopGenres, shopMenus, shops } from "../db/schema.js";
 import { firstImageByShop, listShopImages, type ImageUrls } from "../images/shop-images.js";
@@ -89,6 +89,8 @@ function publicShopWhere(filters: Partial<ShopFilters>): SQL {
     // 機種不明の店舗は、どの機種で絞り込んでも含める（その機種が置いてある可能性があるため）
     conditions.push(sql`${shops.karaokeModels} && ${sql.param([...filters.models, "unknown"])}::text[]`);
   }
+  // 訪問済みのみ（訪問日の有無だけで判定する。日付そのものは公開しない）
+  if (filters.visited) conditions.push(isNotNull(shops.visitedOn));
   // search_text は保存時に normalizeForSearch で正規化してあるので、検索語も同じ関数で正規化して比べる。
   // 空白で区切った語は、すべてを含む店舗だけ（AND）
   for (const term of toSearchTerms(filters.q ?? "")) {

@@ -17,6 +17,7 @@ describe("検索条件と URL のクエリ", () => {
     seats: ["counter", "table"],
     karaoke: true,
     models: ["dam", "joysound"],
+    visited: true,
     q: "餃子 ハイボール",
     page: 2,
   };
@@ -32,6 +33,12 @@ describe("検索条件と URL のクエリ", () => {
   it("選んだ順によらず同じ URL になる", () => {
     const a = toPublicSearchParams({ ...full, seats: ["table", "counter"], models: ["joysound", "dam"] });
     expect(a.toString()).toBe(toPublicSearchParams(full).toString());
+  });
+
+  it("訪問済みのみは visited=1、それ以外の値は無視する", () => {
+    expect(toPublicSearchParams({ ...EMPTY_PUBLIC_SEARCH, visited: true }).toString()).toBe("visited=1");
+    expect(parseUrl("visited=1").visited).toBe(true);
+    expect(parseUrl("visited=yes").visited).toBe(false);
   });
 
   it("機種を選ぶと「カラオケあり」も付く", () => {
@@ -67,6 +74,7 @@ describe("検索 API のクエリ（publicSearchQuerySchema）", () => {
       "seat=sofa",
       "model=unknown", // 機種不明では絞り込めない（どの機種の絞り込みにも含める）
       "karaoke=true",
+      "visited=true",
       "page=0",
       `page=${PUBLIC_SEARCH_LIMITS.maxPage + 1}`,
       `q=${"a".repeat(PUBLIC_SEARCH_LIMITS.keyword + 1)}`,

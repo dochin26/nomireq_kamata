@@ -8,6 +8,7 @@ import {
   SEAT_TYPE_LABELS,
   SEAT_TYPES,
   SHOP_LIMITS,
+  todayInTokyo,
 } from "@kamata/shared";
 import type { ChangeEvent } from "react";
 import type { Masters } from "./api";
@@ -202,6 +203,35 @@ export function ShopForm({ form, onChange, errors, masters, disabled }: Props) {
         </Field>
         <Field label="定休日" htmlFor="regularHoliday" hint="例: 日曜・祝日" errors={errorsFor(errors, "regularHoliday")}>
           <input id="regularHoliday" className={inputClass} value={form.regularHoliday} onChange={text("regularHoliday")} maxLength={SHOP_LIMITS.freeText} />
+        </Field>
+      </Section>
+
+      <Section title="訪問">
+        <Field
+          label="訪問日"
+          htmlFor="visitedOn"
+          hint="空欄は未訪問（公開サイトでは「気になる」と表示）。日付は公開サイトには出さず、訪問済みかどうかだけを出す"
+          errors={errorsFor(errors, "visitedOn")}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              id="visitedOn"
+              type="date"
+              className={`${inputClass} w-auto`}
+              value={form.visitedOn ?? ""}
+              max={todayInTokyo()}
+              onChange={(e) => set("visitedOn")(e.target.value || null)}
+              aria-invalid={invalid("visitedOn")}
+            />
+            <button type="button" className={buttonClass.small} onClick={() => set("visitedOn")(todayInTokyo())}>
+              今日
+            </button>
+            {form.visitedOn !== null && (
+              <button type="button" className={buttonClass.small} onClick={() => set("visitedOn")(null)}>
+                未訪問に戻す
+              </button>
+            )}
+          </div>
         </Field>
       </Section>
 

@@ -99,6 +99,10 @@ export function SearchForm({ masters, initial }: { masters: PublicMasters | unde
         ))}
       </ChipGroup>
 
+      <ChipGroup legend="そのほか" hint="管理人が行ったことのあるお店">
+        <Chip label="✓ 訪問済みのお店だけ" checked={search.visited} onChange={() => update({ visited: !search.visited })} />
+      </ChipGroup>
+
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <button type="submit" className="rounded-lg bg-brand-600 px-5 py-2.5 font-bold text-white hover:bg-brand-700">
           この条件で探す

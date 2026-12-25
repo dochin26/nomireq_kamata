@@ -40,9 +40,10 @@ describe("検索条件の表示", () => {
         seats: ["counter"],
         karaoke: true,
         models: ["dam"],
+        visited: true,
         q: "餃子",
       }),
-    ).toBe("東口・居酒屋 / スナック・カウンター・カラオケ DAM・「餃子」");
+    ).toBe("東口・居酒屋 / スナック・カウンター・カラオケ DAM・訪問済み・「餃子」");
     expect(describeSearch(masters, { ...EMPTY_PUBLIC_SEARCH, karaoke: true })).toBe("カラオケあり");
   });
 

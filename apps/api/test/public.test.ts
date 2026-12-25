@@ -231,6 +231,17 @@ describe("店舗の検索（/shops）", () => {
     expect(await names(`q=${encodeURIComponent("餃子 ラーメン")}`)).toEqual([]);
   });
 
+  it("訪問済みのみで絞り込める（ほかの条件とは AND）", async () => {
+    await insertShop({ name: "訪問済みの居酒屋", genres: ["izakaya"], extra: { visitedOn: "2026-12-10" } });
+    await insertShop({ name: "訪問済みのスナック", genres: ["snack"], extra: { visitedOn: "2026-11-01" } });
+    await insertShop({ name: "気になる居酒屋", genres: ["izakaya"] });
+    expect(await names("visited=1")).toEqual(["訪問済みのスナック", "訪問済みの居酒屋"].sort());
+    expect(await names("visited=1&genre=izakaya")).toEqual(["訪問済みの居酒屋"]);
+    expect(await names("")).toHaveLength(3);
+    const body = await (await get("/shops?visited=1")).text();
+    expect(body).not.toContain("2026-12-10");
+  });
+
   it("キーワードの % や _ は文字として扱う（全件に当たらない）", async () => {
     await insertShop({ name: "100%の店", extra: { searchText: searchText("100%の店") } });
     await insertShop({ name: "ふつうの店", extra: { searchText: searchText("ふつうの店") } });
@@ -254,7 +265,7 @@ describe("店舗の検索（/shops）", () => {
   });
 
   it("不正な条件は 400（キャッシュさせない）", async () => {
-    for (const query of ["seat=sofa", "model=unknown", "page=0", "page=abc", `q=${"a".repeat(PUBLIC_SEARCH_LIMITS.keyword + 1)}`]) {
+    for (const query of ["seat=sofa", "model=unknown", "visited=true", "page=0", "page=abc", `q=${"a".repeat(PUBLIC_SEARCH_LIMITS.keyword + 1)}`]) {
       const res = await get(`/shops?${query}`);
       expect(res.status, query).toBe(400);
       expect(res.headers.get("cache-control"), query).toBeNull();

@@ -23,13 +23,12 @@ const mastersQueryKey = queryKeys.masters;
 const shopQueryKey = queryKeys.shop;
 const shopsQueryKey = queryKeys.shops;
 
-/** 画面に入力欄がない項目（#8・#12 で入力欄を作る）。これらのエラーは上部の帯にまとめて出す */
-const FIELDS_WITHOUT_INPUT: readonly string[] = ["googlePlaceId", "visitedOn"];
+/** 画面に入力欄がない項目（#8 で入力欄を作る）。これらのエラーは上部の帯にまとめて出す */
+const FIELDS_WITHOUT_INPUT: readonly string[] = ["googlePlaceId"];
 /** 入力欄がある項目。共有スキーマの項目名から作るので、項目を足しても直し忘れない */
 const FIELDS_WITH_INPUT = SHOP_INPUT_KEYS.filter((key) => !FIELDS_WITHOUT_INPUT.includes(key));
 const OTHER_FIELD_LABELS: Record<string, string> = {
   googlePlaceId: "Google の場所",
-  visitedOn: "訪問日",
   expectedUpdatedAt: "更新日時",
 };
 const LEAVE_CONFIRM = "保存していない変更があります。このページを離れますか？";
