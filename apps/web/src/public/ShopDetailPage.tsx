@@ -7,6 +7,7 @@ import { TagLabel, VisitedBadge } from "./VisitedBadge";
 import { budgetLabel, karaokeDetailLabel, priceLabel, seatLabel } from "./format";
 import { MAPS_EMBED_KEY, mapEmbedUrl, mapLinkUrl } from "./map";
 import { NotFoundPage } from "./NotFoundPage";
+import { PhotoCarousel } from "./PhotoCarousel";
 
 /** 店舗詳細（/shops/:id）。下書き・存在しない店舗・数値でない ID は「お店が見つかりません」 */
 export function ShopDetailPage() {
@@ -75,7 +76,7 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
 
   return (
     <article className="space-y-8">
-      {shop.images.length > 0 && <Photos shop={shop} />}
+      {shop.images.length > 0 && <PhotoCarousel images={shop.images} name={shop.name} />}
 
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -161,31 +162,6 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
         </p>
       </Section>
     </article>
-  );
-}
-
-/** 写真（横にスクロール。1 枚だけなら横幅いっぱい） */
-function Photos({ shop }: { shop: PublicShopDetail }) {
-  const single = shop.images.length === 1;
-  return (
-    <div className="-mx-4 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" aria-label="写真">
-      {shop.images.map((img, i) => (
-        <div
-          key={img.large}
-          className={`aspect-[4/3] shrink-0 snap-center overflow-hidden rounded bg-washi-deep ${single ? "w-full" : "w-[85%] sm:w-[70%]"}`}
-        >
-          <img
-            src={img.large}
-            srcSet={`${img.small} 600w, ${img.large} 1600w`}
-            sizes="(min-width: 768px) 540px, 85vw"
-            alt={`${shop.name}の写真 ${i + 1}`}
-            loading={i === 0 ? "eager" : "lazy"}
-            decoding="async"
-            className="h-full w-full object-cover"
-          />
-        </div>
-      ))}
-    </div>
   );
 }
 
