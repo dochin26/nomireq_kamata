@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Link } from "react-router";
 import type { PublicShopSummary } from "./api";
 import { budgetLabel, karaokeLabel, seatLabel } from "./format";
@@ -5,11 +6,13 @@ import { budgetLabel, karaokeLabel, seatLabel } from "./format";
 /** 店舗のカード（一覧用）。押すと店舗詳細へ */
 export function ShopCard({ shop }: { shop: PublicShopSummary }) {
   const details = [seatLabel(shop), karaokeLabel(shop), budgetLabel(shop)].filter((v): v is string => v !== null);
+  const id = useId();
   return (
     <Link
       to={`/shops/${shop.id}`}
-      // カード全体がリンクなので、読み上げでは店名だけを伝える（中身をすべて読ませない）
-      aria-label={shop.name}
+      // カード全体がリンクなので、読み上げではリンクの名前を店名にし、エリア・ジャンル・紹介文・席などは説明として伝える
+      aria-labelledby={`${id}-name`}
+      aria-describedby={`${id}-tags ${id}-intro${details.length > 0 ? ` ${id}-details` : ""}`}
       className="block overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-stone-200 transition hover:ring-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
     >
       <div>
@@ -31,7 +34,7 @@ export function ShopCard({ shop }: { shop: PublicShopSummary }) {
           )}
         </div>
         <div className="space-y-2 p-4">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <div id={`${id}-tags`} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span className="rounded-full bg-brand-50 px-2 py-0.5 font-medium text-brand-700">{shop.area.name}</span>
             {shop.genres.map((g) => (
               <span key={g.slug} className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-600">
@@ -39,10 +42,10 @@ export function ShopCard({ shop }: { shop: PublicShopSummary }) {
               </span>
             ))}
           </div>
-          <h3 className="text-lg font-bold text-stone-800">{shop.name}</h3>
-          <p className="line-clamp-3 text-sm leading-relaxed text-stone-600">{shop.introduction}</p>
+          <h3 id={`${id}-name`} className="text-lg font-bold text-stone-800">{shop.name}</h3>
+          <p id={`${id}-intro`} className="line-clamp-3 text-sm leading-relaxed text-stone-600">{shop.introduction}</p>
           {details.length > 0 && (
-            <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-stone-500">
+            <ul id={`${id}-details`} className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-stone-500">
               {details.map((d) => (
                 <li key={d}>{d}</li>
               ))}

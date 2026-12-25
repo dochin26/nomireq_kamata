@@ -6,13 +6,21 @@
  */
 export const MAPS_EMBED_KEY: string | undefined = import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY || undefined;
 
-/** 埋め込みの地図の URL（ピンは緯度経度に立てる） */
-export function mapEmbedUrl(key: string, latitude: number, longitude: number): string {
-  const params = new URLSearchParams({ key, q: `${latitude},${longitude}`, zoom: "17", language: "ja" });
+type MapPlace = { googlePlaceId: string | null; latitude: number; longitude: number };
+
+/**
+ * 埋め込みの地図の URL。Google の場所の ID があればその場所（店名・営業時間・口コミが出る）、
+ * なければ緯度経度にピンを立てる
+ */
+export function mapEmbedUrl(key: string, place: MapPlace): string {
+  const q = place.googlePlaceId ? `place_id:${place.googlePlaceId}` : `${place.latitude},${place.longitude}`;
+  const params = new URLSearchParams({ key, q, zoom: "17", language: "ja" });
   return `https://www.google.com/maps/embed/v1/place?${params}`;
 }
 
-/** Google マップのアプリ・サイトで開く URL（キー不要） */
-export function mapLinkUrl(latitude: number, longitude: number): string {
-  return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: `${latitude},${longitude}` })}`;
+/** Google マップのアプリ・サイトで開く URL（キー不要）。場所の ID があればその場所を開く（query は ID が使えないときの予備） */
+export function mapLinkUrl(place: MapPlace): string {
+  const params = new URLSearchParams({ api: "1", query: `${place.latitude},${place.longitude}` });
+  if (place.googlePlaceId) params.set("query_place_id", place.googlePlaceId);
+  return `https://www.google.com/maps/search/?${params}`;
 }

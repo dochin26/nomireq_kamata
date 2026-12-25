@@ -138,7 +138,7 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
           <div className="aspect-[4/3] overflow-hidden rounded-2xl bg-stone-100 ring-1 ring-stone-200 sm:aspect-video">
             <iframe
               title={`${shop.name}の地図`}
-              src={mapEmbedUrl(MAPS_EMBED_KEY, shop.latitude, shop.longitude)}
+              src={mapEmbedUrl(MAPS_EMBED_KEY, shop)}
               className="h-full w-full border-0"
               loading="lazy"
               // サイト全体は Referrer を送らない設定（no-referrer）。API キーを公開サイトのドメインに制限して使うため、
@@ -150,7 +150,7 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
         )}
         <p>
           <a
-            href={mapLinkUrl(shop.latitude, shop.longitude)}
+            href={mapLinkUrl(shop)}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-block rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm text-stone-700 hover:bg-stone-50"

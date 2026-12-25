@@ -311,6 +311,7 @@ describe("店舗の詳細（/shops/:id）", () => {
       visited: true,
       firstPublishedAt: "2026-12-01T00:00:00.000Z",
       address: "東京都大田区蒲田5丁目",
+      googlePlaceId: "place-蒲田酒場", // 地図で Google の店舗情報を出すため、詳細でだけ返す
       latitude: 35.56,
       longitude: 139.71,
       businessHours: "17:00〜24:00",

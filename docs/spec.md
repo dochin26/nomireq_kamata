@@ -111,7 +111,7 @@ app (Hono / Node LTS)
     - `GET /api/public/masters`: 公開サイトに出すエリア・ジャンル（表示中のものと、非表示でも公開中の店舗が使っているもの）と公開中の店舗の数
     - `GET /api/public/shops/latest?limit=&area=`: 公開中の店舗の新着（既定 6 件・最大 24 件）。管理用の項目（search_text・google_place_id・更新日時など）は返さない
     - `GET /api/public/areas/:slug/genres`: その地域で選べるジャンル（出すジャンルは masters と同じ）と、その地域の公開中の店舗の数。公開サイトに出ない地域は 404
-    - `GET /api/public/shops/:id`: 公開中の店舗の詳細（写真・おすすめメニューは並び順）。下書き・存在しない店舗は 404
+    - `GET /api/public/shops/:id`: 公開中の店舗の詳細（写真・おすすめメニューは並び順）。下書き・存在しない店舗は 404。`google_place_id` は地図に Google の店舗情報を出すため、詳細でだけ返す（Google の公開情報の ID）
     - `GET /api/public/shops?area=&genre=&seat=&karaoke=&model=&q=&page=`: 店舗の検索（6. 検索仕様。初公開日時の新しい順、1 ページ 12 件・100 ページまで）。複数選べる条件はカンマ区切り。画面の URL（`/shops?…`）と同じ形で、URL を共有すると同じ結果になる。不正な値は 400
     - 訪問日は公開しない（管理者がいつどの店にいたかが分かってしまうため）。公開側には訪問済みかどうか（`visited`）だけを返し、日付は管理画面だけで使う
     - 公開用 API は 1 分キャッシュさせる（`Cache-Control: public, max-age=60`。店舗を更新してから公開サイトに反映されるまで最大 1 分）
@@ -121,7 +121,7 @@ app (Hono / Node LTS)
 - 店舗詳細（`/shops/:id`）: 写真、おすすめメニュー、店舗情報（カラオケの有無・機種。機種不明は「機種不明」と表示。公開中の店舗は CHECK 制約で必ず あり / なし が入っており、未確認は下書きのみ）、各種リンク、訪問済みバッジ（訪問済みかどうかだけ。訪問日は出さない。#12）、Google Map
   - 下書き・存在しない店舗・数値でない ID は「お店が見つかりません」（下書きがあることも分からないようにする）
   - 未入力の項目（営業時間・定休日・席・予算・リンク・メニューなど）は表示しない
-  - 地図は Maps Embed API の iframe で、緯度経度にピンを立てる。API キーはビルド時の環境変数 `VITE_GOOGLE_MAPS_EMBED_KEY`（ブラウザから見えるキーなので、Google Cloud 側で Maps Embed API だけ・公開サイトのドメインからだけに制限する）。キーがなければ埋め込まず「Google マップで開く」のリンクだけを出す
+  - 地図は Maps Embed API の iframe。`google_place_id` があればその場所（店名・営業時間・口コミが出る）、なければ緯度経度にピンを立てる。「Google マップで開く」も同じ。API キーはビルド時の環境変数 `VITE_GOOGLE_MAPS_EMBED_KEY`（ブラウザから見えるキーなので、Google Cloud 側で Maps Embed API だけ・公開サイトのドメインからだけに制限する）。キーがなければ埋め込まず「Google マップで開く」のリンクだけを出す
   - サイト全体は Referrer を送らない設定なので、キーをドメインで制限できるよう、地図の iframe だけはオリジンを送る（`referrerpolicy="strict-origin-when-cross-origin"`）
 
 ### 管理

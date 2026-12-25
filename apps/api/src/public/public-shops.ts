@@ -1,7 +1,7 @@
 /**
  * 公開サイト向けの読み取り（ログイン不要）。
  * - 公開中（status = published）の店舗だけを返す。下書きは返さない
- * - 管理用の項目（search_text・google_place_id・更新日時など）は返さない
+ * - 管理用の項目（search_text・更新日時など）は返さない。google_place_id は店舗詳細でだけ返す（地図で Google の店舗情報を出すため。Google の公開情報の ID）
  * - エリア・ジャンルは「表示中」か「公開中の店舗が使っている」ものを返す
  *   （非表示は管理画面の選択肢だけに効き、公開中の店舗が使っている間は公開サイトに出す。docs/spec.md）
  */
@@ -191,6 +191,8 @@ export async function searchPublicShops(
 
 export type PublicShopDetail = Omit<PublicShopSummary, "image"> & {
   address: string;
+  /** Google の場所の ID（地図に店名などを出すのに使う。なければ緯度経度で出す） */
+  googlePlaceId: string | null;
   latitude: number;
   longitude: number;
   businessHours: string | null;
@@ -208,6 +210,7 @@ export async function getPublicShop(db: DbExecutor, id: number): Promise<PublicS
     .select({
       ...summaryColumns,
       address: shops.address,
+      googlePlaceId: shops.googlePlaceId,
       latitude: shops.latitude,
       longitude: shops.longitude,
       businessHours: shops.businessHours,
@@ -253,6 +256,7 @@ export async function getPublicShop(db: DbExecutor, id: number): Promise<PublicS
     visited: row.visitedOn !== null,
     firstPublishedAt: row.firstPublishedAt!.toISOString(),
     address: row.address!,
+    googlePlaceId: row.googlePlaceId,
     latitude: row.latitude!,
     longitude: row.longitude!,
     businessHours: row.businessHours,
