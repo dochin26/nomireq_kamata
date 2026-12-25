@@ -6,6 +6,11 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   /** 管理画面のオリジン。CSRF の Origin 検証に使う */
   ADMIN_ORIGIN: z.string().url(),
+  /**
+   * 公開サイトのオリジン（例: https://kamata.example.com）。本番では必須。
+   * 共有したときのプレビュー（OGP）の画像・ページの URL を絶対 URL にするのに使う
+   */
+  PUBLIC_ORIGIN: z.string().url().optional(),
   /** 本番の管理用ホスト名。設定時はこのホスト以外からの /api/admin を拒否する */
   ADMIN_HOST: z.string().optional(),
   /** 設定時は Cloudflare Access の JWT を検証する */
@@ -43,6 +48,9 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     }
     if (!env.ADMIN_HOST) {
       throw new Error("本番では ADMIN_HOST（管理用ホスト名）が必須です");
+    }
+    if (!env.PUBLIC_ORIGIN) {
+      throw new Error("本番では PUBLIC_ORIGIN（公開サイトのオリジン）が必須です");
     }
     if (!s3Configured(env)) {
       throw new Error("本番では画像の保存先（S3_ENDPOINT / S3_BUCKET / S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY）が必須です");
