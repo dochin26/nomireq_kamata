@@ -1,6 +1,7 @@
 import { EMPTY_PUBLIC_SEARCH, toPublicSearchParams } from "@kamata/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router";
+import { useEffect } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { fetchAreaGenres, fetchPublicMasters } from "./api";
 import { resolveArea } from "./area";
 import { BigChoice, BigChoiceGrid } from "./BigChoice";
@@ -16,6 +17,14 @@ export function GenrePage() {
   // 存在しない地域の URL（打ち間違い・古いリンク）は、すべての地域として扱う
   const { selected, unknown } = resolveArea(masters.data?.areas, params.get("area"));
   const area = selected?.slug ?? null;
+
+  // 存在しない地域は URL から外す（検索結果の画面と同じく、お知らせは履歴の state で引き継ぐ）
+  const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    if (unknown) navigate({ search: "" }, { replace: true, state: { dropped: true } });
+  }, [unknown, navigate]);
+  const showUnknown = unknown || (location.state as { dropped?: boolean } | null)?.dropped === true;
 
   // 地域を選んでいれば、その地域のお店の数で出す
   const areaGenres = useQuery({
@@ -44,7 +53,7 @@ export function GenrePage() {
           {selected ? `${selected.name}で、何食べよか。` : "何食べよか。"}
         </h1>
         <p className="text-sm text-stone-600">ジャンルを選んでください。</p>
-        {unknown && <p className="text-sm text-stone-500">指定の地域が見つからないため、すべての地域で探します。</p>}
+        {showUnknown && <p className="text-sm text-stone-500">指定の地域が見つからないため、すべての地域で探します。</p>}
         {pending && <p className="text-sm text-stone-500">読み込み中…</p>}
         {error && <p className="text-sm text-red-700">{error.message}</p>}
         {!pending && genres && (

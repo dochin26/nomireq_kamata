@@ -1,5 +1,5 @@
 /** 公開サイトの検索条件（画面から切り離してテストする） */
-import { KARAOKE_MODEL_LABELS, SEAT_TYPE_LABELS, type PublicSearch } from "@kamata/shared";
+import { KARAOKE_MODEL_LABELS, PUBLIC_SEARCH_LIMITS, SEAT_TYPE_LABELS, type PublicSearch } from "@kamata/shared";
 import type { PublicMasters } from "./api";
 
 /**
@@ -30,7 +30,10 @@ export function describeSearch(masters: PublicMasters | undefined, search: Publi
   return parts.length > 0 ? parts.join("・") : null;
 }
 
-/** 全体の件数からページ数を出す（0 件でも 1 ページ） */
+/**
+ * 全体の件数からページ数を出す（0 件でも 1 ページ）。
+ * API が受け付けるページ番号の上限（PUBLIC_SEARCH_LIMITS.maxPage）を超えないようにする（その先は 400 になるため）
+ */
 export function pageCount(total: number, perPage: number): number {
-  return Math.max(1, Math.ceil(total / perPage));
+  return Math.min(Math.max(1, Math.ceil(total / perPage)), PUBLIC_SEARCH_LIMITS.maxPage);
 }

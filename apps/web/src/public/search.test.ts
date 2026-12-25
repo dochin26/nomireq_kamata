@@ -1,4 +1,4 @@
-import { EMPTY_PUBLIC_SEARCH } from "@kamata/shared";
+import { EMPTY_PUBLIC_SEARCH, PUBLIC_SEARCH_LIMITS } from "@kamata/shared";
 import { describe, expect, it } from "vitest";
 import { describeSearch, pageCount, resolveSearch } from "./search";
 
@@ -56,5 +56,9 @@ describe("ページ数", () => {
     expect(pageCount(0, 12)).toBe(1);
     expect(pageCount(12, 12)).toBe(1);
     expect(pageCount(13, 12)).toBe(2);
+  });
+
+  it("API が受け付けるページ番号の上限を超えない", () => {
+    expect(pageCount(12 * PUBLIC_SEARCH_LIMITS.maxPage + 1, 12)).toBe(PUBLIC_SEARCH_LIMITS.maxPage);
   });
 });
