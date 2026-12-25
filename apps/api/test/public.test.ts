@@ -1,3 +1,4 @@
+import { normalizeForSearch, PUBLIC_SEARCH_LIMITS } from "@kamata/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -173,6 +174,95 @@ describe("新着の店舗（/shops/latest）", () => {
   });
 });
 
+describe("店舗の検索（/shops）", () => {
+  const names = async (query: string) => {
+    const res = await get(`/shops?${query}`);
+    expect(res.status, query).toBe(200);
+    return ((await res.json()).shops as { name: string }[]).map((s) => s.name).sort();
+  };
+  /** 検索用の文字列（保存時に API が作るものと同じく正規化する） */
+  const searchText = (text: string) => normalizeForSearch(text);
+
+  it("条件なしなら公開中の店舗をすべて、初公開日時の新しい順に返す（下書きは返さない）", async () => {
+    await insertShop({ name: "古い店", firstPublishedAt: "2026-12-01T00:00:00Z" });
+    await insertShop({ name: "新しい店", firstPublishedAt: "2026-12-20T00:00:00Z" });
+    await insertShop({ name: "下書きの店", published: false });
+    const body = await (await get("/shops")).json();
+    expect(body.shops.map((s: { name: string }) => s.name)).toEqual(["新しい店", "古い店"]);
+    expect(body).toMatchObject({ total: 2, page: 1, perPage: PUBLIC_SEARCH_LIMITS.perPage });
+    expect(body.shops[0]).not.toHaveProperty("visitedOn");
+  });
+
+  it("エリア・ジャンル・席タイプ: 同じ条件の中は OR、異なる条件どうしは AND", async () => {
+    await insertShop({ name: "東口の居酒屋", area: "higashiguchi", genres: ["izakaya"], extra: { seatTypes: ["counter"] } });
+    await insertShop({ name: "東口のスナック", area: "higashiguchi", genres: ["snack"], extra: { seatTypes: ["table"] } });
+    await insertShop({ name: "東口の中華", area: "higashiguchi", genres: ["chinese"], extra: { seatTypes: ["counter", "table"] } });
+    await insertShop({ name: "西口の居酒屋", area: "nishiguchi", genres: ["izakaya", "kushi"], extra: { seatTypes: ["standing"] } });
+
+    expect(await names("area=higashiguchi")).toEqual(["東口のスナック", "東口の中華", "東口の居酒屋"].sort());
+    expect(await names("genre=izakaya,snack")).toEqual(["東口のスナック", "東口の居酒屋", "西口の居酒屋"].sort());
+    expect(await names("seat=standing,table")).toEqual(["東口のスナック", "東口の中華", "西口の居酒屋"].sort());
+    expect(await names("area=higashiguchi&genre=izakaya,snack&seat=table")).toEqual(["東口のスナック"]);
+    expect(await names("genre=kushi")).toEqual(["西口の居酒屋"]); // 複数のジャンルを持つ店舗も 1 回だけ
+    expect(await names("area=unknown")).toEqual([]);
+  });
+
+  it("カラオケ: 「あり」で絞り込め、機種の中は OR。機種不明の店舗はどの機種でも含め、「その他」は「その他」だけ", async () => {
+    await insertShop({ name: "カラオケなし", extra: { hasKaraoke: false } });
+    await insertShop({ name: "DAM", extra: { hasKaraoke: true, karaokeModels: ["dam"] } });
+    await insertShop({ name: "JOYSOUND", extra: { hasKaraoke: true, karaokeModels: ["joysound"] } });
+    await insertShop({ name: "その他", extra: { hasKaraoke: true, karaokeModels: ["other"] } });
+    await insertShop({ name: "機種不明", extra: { hasKaraoke: true, karaokeModels: ["unknown"] } });
+
+    expect(await names("karaoke=1")).toEqual(["DAM", "JOYSOUND", "その他", "機種不明"].sort());
+    expect(await names("model=dam")).toEqual(["DAM", "機種不明"].sort());
+    expect(await names("karaoke=1&model=dam,joysound")).toEqual(["DAM", "JOYSOUND", "機種不明"].sort());
+    expect(await names("model=other")).toEqual(["その他", "機種不明"].sort());
+  });
+
+  it("キーワード: 表記の揺れ（ひらがな / カタカナ、全角 / 半角、大文字 / 小文字）を吸収し、複数の語はすべてを含む店舗だけ", async () => {
+    await insertShop({ name: "ラーメン屋", extra: { searchText: searchText("ラーメン屋\n醤油ラーメン\nJOYSOUND で歌える") } });
+    await insertShop({ name: "餃子屋", extra: { searchText: searchText("餃子屋\n羽根つき餃子\nハイボール") } });
+
+    expect(await names(`q=${encodeURIComponent("らーめん")}`)).toEqual(["ラーメン屋"]);
+    expect(await names(`q=${encodeURIComponent("ﾗｰﾒﾝ")}`)).toEqual(["ラーメン屋"]);
+    expect(await names(`q=${encodeURIComponent("ＪＯＹ")}`)).toEqual(["ラーメン屋"]);
+    expect(await names(`q=${encodeURIComponent("餃子　ハイボール")}`)).toEqual(["餃子屋"]); // 全角の空白でも区切る
+    expect(await names(`q=${encodeURIComponent("餃子 ラーメン")}`)).toEqual([]);
+  });
+
+  it("キーワードの % や _ は文字として扱う（全件に当たらない）", async () => {
+    await insertShop({ name: "100%の店", extra: { searchText: searchText("100%の店") } });
+    await insertShop({ name: "ふつうの店", extra: { searchText: searchText("ふつうの店") } });
+    expect(await names("q=%25")).toEqual(["100%の店"]);
+    expect(await names("q=_")).toEqual([]);
+    expect(await names(`q=${encodeURIComponent("\\")}`)).toEqual([]);
+  });
+
+  it("ページ送り: 1 ページの件数で区切り、全体の件数を返す", async () => {
+    const count = PUBLIC_SEARCH_LIMITS.perPage + 2;
+    for (let i = 1; i <= count; i++) {
+      await insertShop({ name: `店${i}`, firstPublishedAt: new Date(Date.UTC(2026, 11, i)).toISOString() });
+    }
+    const page1 = await (await get("/shops")).json();
+    const page2 = await (await get("/shops?page=2")).json();
+    expect(page1.shops).toHaveLength(PUBLIC_SEARCH_LIMITS.perPage);
+    expect(page1.shops[0].name).toBe(`店${count}`);
+    expect(page2.shops.map((s: { name: string }) => s.name)).toEqual(["店2", "店1"]);
+    expect(page2).toMatchObject({ total: count, page: 2 });
+    expect((await (await get("/shops?page=3")).json()).shops).toEqual([]);
+  });
+
+  it("不正な条件は 400（キャッシュさせない）", async () => {
+    for (const query of ["seat=sofa", "model=unknown", "page=0", "page=abc", `q=${"a".repeat(PUBLIC_SEARCH_LIMITS.keyword + 1)}`]) {
+      const res = await get(`/shops?${query}`);
+      expect(res.status, query).toBe(400);
+      expect(res.headers.get("cache-control"), query).toBeNull();
+    }
+    expect((await get("/shops")).headers.get("cache-control")).toBe("public, max-age=60");
+  });
+});
+
 describe("エリア・ジャンル（/masters）", () => {
   it("並び順で、公開中の店舗の数（下書きは数えない）を付けて返す", async () => {
     await insertShop({ name: "公開の店", area: "nishiguchi", genres: ["snack"] });
@@ -182,6 +272,24 @@ describe("エリア・ジャンル（/masters）", () => {
     expect(areaList.find((a: { slug: string }) => a.slug === "nishiguchi")).toEqual({ slug: "nishiguchi", name: "西口", shopCount: 1 });
     expect(genreList.find((g: { slug: string }) => g.slug === "snack").shopCount).toBe(1);
     expect(areaList[0]).not.toHaveProperty("isActive");
+  });
+
+  it("エリアごとのジャンル（/areas/:slug/genres）は、そのエリアの公開中の店舗だけを数える", async () => {
+    await insertShop({ name: "東口のスナック", area: "higashiguchi", genres: ["snack"] });
+    await insertShop({ name: "西口のスナック", area: "nishiguchi", genres: ["snack", "bar"] });
+    await insertShop({ name: "東口の下書き", area: "higashiguchi", genres: ["bar"], published: false });
+    const res = await get("/areas/higashiguchi/genres");
+    expect(res.status).toBe(200);
+    const list = (await res.json()).genres as { slug: string; shopCount: number }[];
+    const count = (slug: string) => list.find((g) => g.slug === slug)?.shopCount;
+    expect([count("snack"), count("bar"), count("ramen")]).toEqual([1, 0, 0]);
+    expect(list.map((g) => g.slug)).toEqual((await (await get("/masters")).json()).genres.map((g: { slug: string }) => g.slug));
+  });
+
+  it("公開サイトに出ないエリアのジャンルは 404", async () => {
+    await db.update(areas).set({ isActive: false }).where(eq(areas.slug, "nishiguchi"));
+    expect((await get("/areas/nishiguchi/genres")).status).toBe(404);
+    expect((await get("/areas/unknown/genres")).status).toBe(404);
   });
 
   it("非表示の項目は、公開中の店舗が使っていれば返し、使っていなければ返さない", async () => {
