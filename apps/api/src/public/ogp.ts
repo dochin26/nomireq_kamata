@@ -5,16 +5,26 @@
  * ほかのページ、下書き・存在しない店舗はサイト共通の値にする（下書きの店名などは出さない）。
  */
 import type { DbExecutor } from "../db/client.js";
+import { firstImageKey, OG_IMAGE_SIZE, ogImageUrl } from "../images/shop-images.js";
 import { getPublicShop } from "./public-shops.js";
 
 export const SITE_NAME = "蒲田しよか！";
 export const SITE_DESCRIPTION = "蒲田のおすすめ飲食店を紹介するサイトです。エリアやジャンルからお店を探せます。";
-/** 写真がないときのプレビューの画像（apps/web/public/assets/og-default.png） */
+/** 写真がないときのプレビューの画像（apps/web/public/assets/og-default.png。店舗の写真のプレビュー用と同じ 1200×630） */
 export const DEFAULT_OG_IMAGE = "/assets/og-default.png";
 /** プレビューの説明文の長さ（長いと各サービスで省略されるので、先に短くする） */
 export const OG_DESCRIPTION_LENGTH = 100;
 
-type PageMeta = { title: string; description: string; image: string; url: string; type: "website" | "article" };
+type PageMeta = {
+  title: string;
+  description: string;
+  /** プレビューの画像（絶対 URL）と形式。大きさはどれも OG_IMAGE_SIZE */
+  image: { url: string; type: "image/jpeg" | "image/png" };
+  url: string;
+  type: "website" | "article";
+  /** 店舗詳細の形の URL なのに、公開中の店舗がない（下書き・存在しない・数値でない ID）。HTTP では 404 を返す */
+  notFound: boolean;
+};
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export function escapeHtml(text: string): string {
@@ -28,7 +38,8 @@ export function toOgDescription(text: string, length = OG_DESCRIPTION_LENGTH): s
   return chars.length > length ? `${chars.slice(0, length - 1).join("")}…` : flat;
 }
 
-const SHOP_PATH = /^\/shops\/([1-9][0-9]{0,9})\/?$/;
+/** 店舗詳細の形の URL（数値でない ID も含める。画面では「お店が見つかりません」になる） */
+const SHOP_PATH = /^\/shops\/([^/]+)\/?$/;
 
 /**
  * ページの URL から、差し込む値を決める。
@@ -39,20 +50,25 @@ export async function pageMeta(db: DbExecutor, pathAndQuery: string, origin: str
   const site: PageMeta = {
     title: SITE_NAME,
     description: SITE_DESCRIPTION,
-    image: new URL(DEFAULT_OG_IMAGE, origin).href,
+    image: { url: new URL(DEFAULT_OG_IMAGE, origin).href, type: "image/png" },
     url: new URL(pathAndQuery, origin).href,
     type: "website",
+    notFound: false,
   };
   const match = SHOP_PATH.exec(path);
-  const id = match ? Number(match[1]) : null;
+  if (!match) return site;
+  const id = /^[1-9][0-9]{0,9}$/.test(match[1]!) ? Number(match[1]) : null;
   const shop = id !== null && id <= 2_147_483_647 ? await getPublicShop(db, id) : null;
-  if (!shop) return site;
+  if (!shop) return { ...site, notFound: true };
+  const imageKey = await firstImageKey(db, shop.id);
   return {
     title: `${shop.name} | ${SITE_NAME}`,
     description: toOgDescription(shop.introduction),
-    image: shop.images[0] ? new URL(shop.images[0].large, origin).href : site.image,
+    // 写真は、アップロード時に作ったプレビュー用の JPEG（1200×630 に切り抜いたもの）を使う
+    image: imageKey ? { url: new URL(ogImageUrl(imageKey), origin).href, type: "image/jpeg" } : site.image,
     url: new URL(`/shops/${shop.id}`, origin).href,
     type: "article",
+    notFound: false,
   };
 }
 
@@ -64,7 +80,11 @@ export function injectMeta(html: string, meta: PageMeta): string {
     ["property", "og:title", meta.title],
     ["property", "og:description", meta.description],
     ["property", "og:url", meta.url],
-    ["property", "og:image", meta.image],
+    ["property", "og:image", meta.image.url],
+    ["property", "og:image:type", meta.image.type],
+    // 大きさがあると、初めて共有したときもプレビューの画像が出やすい
+    ["property", "og:image:width", String(OG_IMAGE_SIZE.width)],
+    ["property", "og:image:height", String(OG_IMAGE_SIZE.height)],
     ["property", "og:locale", "ja_JP"],
     ["name", "twitter:card", "summary_large_image"],
   ]
@@ -76,7 +96,17 @@ export function injectMeta(html: string, meta: PageMeta): string {
     .replace("</head>", () => `  ${tags}\n  </head>`);
 }
 
-/** 公開サイトの HTML を、そのページ用の値を差し込んで返す */
-export async function renderPublicHtml(db: DbExecutor, template: string, pathAndQuery: string, origin: string): Promise<string> {
-  return injectMeta(template, await pageMeta(db, pathAndQuery, origin));
+/**
+ * 公開サイトの HTML を、そのページ用の値を差し込んで返す。
+ * 店舗詳細の形の URL なのに公開中の店舗がないときは status を 404 にする（掲載をやめた店舗の URL が
+ * 検索結果に残らないように。画面は同じ HTML で「お店が見つかりません」を出す）
+ */
+export async function renderPublicHtml(
+  db: DbExecutor,
+  template: string,
+  pathAndQuery: string,
+  origin: string,
+): Promise<{ html: string; status: 200 | 404 }> {
+  const meta = await pageMeta(db, pathAndQuery, origin);
+  return { html: injectMeta(template, meta), status: meta.notFound ? 404 : 200 };
 }

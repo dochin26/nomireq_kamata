@@ -59,8 +59,10 @@ if (env.NODE_ENV === "production") {
     }
     if (isAdminHost(c.req.header("host"))) return c.html(adminHtml);
     // 共有したときのプレビュー（OGP）とタイトルを、ページごとに差し込む（店舗詳細は店名・紹介文・写真）
+    // 店舗詳細の形の URL なのに公開中の店舗がないときは 404（画面は同じ HTML で「お店が見つかりません」を出す）
     const url = new URL(c.req.url);
-    return c.html(await renderPublicHtml(db, publicHtml, url.pathname + url.search, publicOrigin));
+    const page = await renderPublicHtml(db, publicHtml, url.pathname + url.search, publicOrigin);
+    return c.html(page.html, page.status);
   });
 }
 
