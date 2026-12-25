@@ -8,6 +8,7 @@ const publicApi = client.api.public;
 export type PublicMasters = InferResponseType<typeof publicApi.masters.$get, 200>;
 export type PublicMaster = PublicMasters["areas"][number];
 export type PublicShopSummary = InferResponseType<typeof publicApi.shops.latest.$get, 200>["shops"][number];
+export type PublicShopDetail = InferResponseType<(typeof publicApi.shops)[":id{[0-9]+}"]["$get"], 200>["shop"];
 export type PublicSearchResult = InferResponseType<typeof publicApi.shops.$get, 200>;
 
 const LOAD_FAILED = "読み込めませんでした。時間をおいて再度お試しください";
@@ -40,4 +41,12 @@ export async function searchShops(search: PublicSearch): Promise<PublicSearchRes
   const res = await publicApi.shops.$get({ query: Object.fromEntries(toPublicSearchParams(search)) });
   if (!res.ok) throw new Error(LOAD_FAILED);
   return res.json();
+}
+
+/** 公開中の店舗の詳細。下書き・存在しない店舗なら null */
+export async function fetchPublicShop(id: string): Promise<PublicShopDetail | null> {
+  const res = await publicApi.shops[":id{[0-9]+}"].$get({ param: { id } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(LOAD_FAILED);
+  return (await res.json()).shop;
 }

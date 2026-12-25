@@ -1,15 +1,15 @@
 /**
  * 公開サイト向けの読み取り（ログイン不要）。
  * - 公開中（status = published）の店舗だけを返す。下書きは返さない
- * - 管理用の項目（search_text・google_place_id・更新日時など）は返さない
+ * - 管理用の項目（search_text・更新日時など）は返さない。google_place_id は店舗詳細でだけ返す（地図で Google の店舗情報を出すため。Google の公開情報の ID）
  * - エリア・ジャンルは「表示中」か「公開中の店舗が使っている」ものを返す
  *   （非表示は管理画面の選択肢だけに効き、公開中の店舗が使っている間は公開サイトに出す。docs/spec.md）
  */
 import { toSearchTerms, type BudgetRange, type KaraokeModel, type PublicSearch, type SeatType } from "@kamata/shared";
 import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
-import { areas, genres, shopGenres, shops } from "../db/schema.js";
-import { firstImageByShop, type ImageUrls } from "../images/shop-images.js";
+import { areas, genres, shopGenres, shopMenus, shops } from "../db/schema.js";
+import { firstImageByShop, listShopImages, type ImageUrls } from "../images/shop-images.js";
 import { MASTER_TABLES, type MasterKind, publishedGenreCountInAreaSql, publishedShopCountSql } from "../masters/master-counts.js";
 
 export type PublicMaster = { slug: string; name: string; /** 公開中の店舗の数 */ shopCount: number };
@@ -187,4 +187,82 @@ export async function searchPublicShops(
   const offset = (page - 1) * perPage;
   const list = offset < total ? await selectPublicShops(db, filters, { limit: perPage, offset }) : [];
   return { shops: list, total, page, perPage };
+}
+
+export type PublicShopDetail = Omit<PublicShopSummary, "image"> & {
+  address: string;
+  /** Google の場所の ID（地図に店名などを出すのに使う。なければ緯度経度で出す） */
+  googlePlaceId: string | null;
+  latitude: number;
+  longitude: number;
+  businessHours: string | null;
+  regularHoliday: string | null;
+  links: { website: string | null; instagram: string | null; x: string | null; tabelog: string | null };
+  /** 写真（並び順。なければ空） */
+  images: ImageUrls[];
+  /** おすすめメニュー（並び順） */
+  menus: { name: string; comment: string | null; price: number | null }[];
+};
+
+/** 公開中の店舗の詳細。下書き・存在しない店舗は null（公開サイトからは「ない」ものとして扱う） */
+export async function getPublicShop(db: DbExecutor, id: number): Promise<PublicShopDetail | null> {
+  const [row] = await db
+    .select({
+      ...summaryColumns,
+      address: shops.address,
+      googlePlaceId: shops.googlePlaceId,
+      latitude: shops.latitude,
+      longitude: shops.longitude,
+      businessHours: shops.businessHours,
+      regularHoliday: shops.regularHoliday,
+      websiteUrl: shops.websiteUrl,
+      instagramUrl: shops.instagramUrl,
+      xUrl: shops.xUrl,
+      tabelogUrl: shops.tabelogUrl,
+    })
+    .from(shops)
+    .innerJoin(areas, eq(areas.id, shops.areaId))
+    .where(and(eq(shops.id, id), eq(shops.status, "published")))
+    .limit(1);
+  if (!row) return null;
+
+  const [genreRows, images, menus] = await Promise.all([
+    db
+      .select({ slug: genres.slug, name: genres.name })
+      .from(shopGenres)
+      .innerJoin(genres, eq(genres.id, shopGenres.genreId))
+      .where(eq(shopGenres.shopId, id))
+      .orderBy(asc(genres.sortOrder), asc(genres.id)),
+    listShopImages(db, id),
+    db
+      .select({ name: shopMenus.name, comment: shopMenus.comment, price: shopMenus.price })
+      .from(shopMenus)
+      .where(eq(shopMenus.shopId, id))
+      .orderBy(asc(shopMenus.sortOrder), asc(shopMenus.id)),
+  ]);
+
+  return {
+    id: row.id,
+    name: row.name,
+    // 公開中の店舗は紹介文・住所・緯度経度・カラオケの有無・初公開日時が必須（CHECK 制約）
+    introduction: row.introduction!,
+    area: { slug: row.areaSlug, name: row.areaName },
+    genres: genreRows,
+    seatTypes: row.seatTypes,
+    hasKaraoke: row.hasKaraoke!,
+    karaokeModels: row.karaokeModels,
+    budgetLunch: row.budgetLunch,
+    budgetDinner: row.budgetDinner,
+    visited: row.visitedOn !== null,
+    firstPublishedAt: row.firstPublishedAt!.toISOString(),
+    address: row.address!,
+    googlePlaceId: row.googlePlaceId,
+    latitude: row.latitude!,
+    longitude: row.longitude!,
+    businessHours: row.businessHours,
+    regularHoliday: row.regularHoliday,
+    links: { website: row.websiteUrl, instagram: row.instagramUrl, x: row.xUrl, tabelog: row.tabelogUrl },
+    images: images.map(({ small, large }) => ({ small, large })),
+    menus,
+  };
 }

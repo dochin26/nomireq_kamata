@@ -2,7 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { PUBLIC_SEARCH_LIMITS, publicSearchQuerySchema } from "@kamata/shared";
 import { z } from "zod";
-import { listLatestPublicShops, listPublicGenresInArea, listPublicMasters, searchPublicShops } from "../public/public-shops.js";
+import { getPublicShop, listLatestPublicShops, listPublicGenresInArea, listPublicMasters, searchPublicShops } from "../public/public-shops.js";
 import type { Db } from "../db/client.js";
 
 export const LATEST_SHOPS_LIMIT = { default: 6, max: 24 } as const;
@@ -46,5 +46,12 @@ export function createPublicRoutes(db: Db) {
     // 店舗の検索（条件は URL のクエリ。形は @kamata/shared の toPublicSearchParams）
     .get("/shops", searchQuery, async (c) =>
       c.json(await searchPublicShops(db, c.req.valid("query"), PUBLIC_SEARCH_LIMITS.perPage), 200),
-    );
+    )
+    // 店舗の詳細。下書き・存在しない店舗・数値でない ID は 404（下書きがあることも分からないようにする）
+    .get("/shops/:id{[0-9]+}", async (c) => {
+      const id = Number(c.req.param("id"));
+      const shop = Number.isSafeInteger(id) && id <= 2_147_483_647 ? await getPublicShop(db, id) : null;
+      if (!shop) return c.json({ error: "お店が見つかりません" }, 404);
+      return c.json({ shop }, 200);
+    });
 }
