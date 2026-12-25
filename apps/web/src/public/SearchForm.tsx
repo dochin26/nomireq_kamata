@@ -33,23 +33,23 @@ export function SearchForm({ masters, initial }: { masters: PublicMasters | unde
       }}
     >
       <label className="block space-y-1">
-        <span className="text-sm font-bold text-stone-700">キーワード</span>
+        <span className="text-sm font-bold text-sumi">キーワード</span>
         <input
           type="search"
           value={search.q}
           maxLength={PUBLIC_SEARCH_LIMITS.keyword}
           onChange={(e) => update({ q: e.target.value })}
           placeholder="店名・料理・メニューなど"
-          className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
+          className="h-12 w-full rounded-md border-2 border-sumi bg-washi-light px-3 text-base text-sumi placeholder:text-sumi-mute focus:outline-none focus:ring-2 focus:ring-shu focus:ring-offset-2 focus:ring-offset-washi-light"
         />
       </label>
 
       <label className="block space-y-1">
-        <span className="text-sm font-bold text-stone-700">エリア</span>
+        <span className="text-sm font-bold text-sumi">エリア</span>
         <select
           value={search.area ?? ""}
           onChange={(e) => update({ area: e.target.value || null })}
-          className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
+          className="h-12 w-full rounded-md border-2 border-sumi bg-washi-light px-3 text-base text-sumi placeholder:text-sumi-mute focus:outline-none focus:ring-2 focus:ring-shu focus:ring-offset-2 focus:ring-offset-washi-light"
         >
           <option value="">すべて</option>
           {masters?.areas.map((a) => (
@@ -104,13 +104,13 @@ export function SearchForm({ masters, initial }: { masters: PublicMasters | unde
       </ChipGroup>
 
       <div className="flex flex-wrap items-center gap-3 pt-1">
-        <button type="submit" className="rounded-lg bg-brand-600 px-5 py-2.5 font-bold text-white hover:bg-brand-700">
+        <button type="submit" className="rounded-md bg-shu px-6 py-3 font-bold text-white hover:bg-shu-dark">
           この条件で探す
         </button>
         <button
           type="button"
           onClick={() => setSearch(EMPTY_PUBLIC_SEARCH)}
-          className="text-sm text-stone-600 underline-offset-2 hover:underline"
+          className="px-1 py-3 text-sm text-sumi underline underline-offset-4 hover:text-shu"
         >
           条件をクリア
         </button>
@@ -122,26 +122,26 @@ export function SearchForm({ masters, initial }: { masters: PublicMasters | unde
 function ChipGroup({ legend, hint, children }: { legend: string; hint: string; children: ReactNode }) {
   return (
     <fieldset className="space-y-2">
-      <legend className="text-sm font-bold text-stone-700">
+      <legend className="text-sm font-bold text-sumi">
         {legend}
-        <span className="ml-2 text-xs font-normal text-stone-500">{hint}</span>
+        <span className="ml-2 text-xs font-normal text-sumi-mute">{hint}</span>
       </legend>
       <div className="flex flex-wrap gap-2">{children}</div>
     </fieldset>
   );
 }
 
-/** チェックボックスを丸いボタンの見た目にしたもの（キーボードでも選べる） */
+/** チェックボックスを札の見た目にしたもの（キーボードでも選べる） */
 function Chip({ label, checked, empty = false, onChange }: { label: string; checked: boolean; empty?: boolean; onChange: () => void }) {
   const style = checked
-    ? "border-brand-500 bg-brand-500 font-medium text-white"
+    ? "border-shu bg-shu font-bold text-white"
     : empty
-      ? "border-stone-200 bg-stone-50 text-stone-400"
-      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-50";
+      ? "border-dashed border-[#8a7f73] text-sumi-mute"
+      : "border-sumi bg-washi-light text-sumi hover:border-shu hover:text-shu";
   return (
     <label
       title={empty ? "まだ紹介しているお店はありません" : undefined}
-      className={`cursor-pointer rounded-full border px-3 py-1.5 text-sm transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500 has-[:focus-visible]:ring-offset-1 ${style}`}
+      className={`cursor-pointer rounded-sm border px-3 py-2 text-sm transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-shu has-[:focus-visible]:ring-offset-1 ${style}`}
     >
       <input type="checkbox" checked={checked} onChange={onChange} className="sr-only" />
       {label}

@@ -9,6 +9,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/zen-kaku-gothic-new": "5.3.1",
+    "@fontsource/zen-old-mincho": "5.3.1",
     "@kamata/api": "workspace:*",
     "@kamata/shared": "workspace:*",
     "@tanstack/react-query": "^5.108.9",

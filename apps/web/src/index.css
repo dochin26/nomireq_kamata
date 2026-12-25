@@ -1,6 +1,18 @@
 @import "tailwindcss";
 
 @theme {
+  /* 公開サイトの和モダンのデザイン（docs/design/README.md の B 案）。管理画面は brand-* のまま */
+  --color-washi: #f6f1e7; /* 生成りの紙の地 */
+  --color-washi-light: #fffdf8; /* 入力欄・箱の地 */
+  --color-washi-deep: #e7dfd0; /* 写真の枠など */
+  --color-sumi: #1f1b16; /* 墨（文字・罫線） */
+  --color-sumi-soft: #4a4239; /* 本文 */
+  --color-sumi-mute: #6b6258; /* 補足（生成りの地で 5:1 以上） */
+  --color-shu: #b3261e; /* 朱（アクセント） */
+  --color-shu-dark: #7f1a15;
+  --font-mincho: "Zen Old Mincho", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-gothic: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
+
   --color-brand-50: #fff7ed;
   --color-brand-100: #ffedd5;
   --color-brand-500: #ea580c;

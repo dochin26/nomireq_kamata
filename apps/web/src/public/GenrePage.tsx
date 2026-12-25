@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { fetchAreaGenres, fetchPublicMasters } from "./api";
 import { resolveArea } from "./area";
-import { BigChoice, BigChoiceGrid } from "./BigChoice";
+import { ChoiceGrid, ChoiceTile } from "./BigChoice";
 import { genreIcon } from "./genre-icons";
 
 /**
@@ -43,26 +43,34 @@ export function GenrePage() {
 
   return (
     <div className="space-y-6">
-      <p className="pt-2 text-sm">
-        <Link to="/" className="text-brand-700 underline-offset-2 hover:underline">
+      <p className="text-sm">
+        <Link to="/" className="text-shu underline underline-offset-4 hover:text-shu-dark">
           ← 地域を選び直す
         </Link>
       </p>
-      <section className="space-y-3" aria-labelledby="genre-heading">
-        <h1 id="genre-heading" className="text-2xl font-black leading-snug text-stone-800">
-          {selected ? `${selected.name}で、何食べよか。` : "何食べよか。"}
+      <section className="space-y-4" aria-labelledby="genre-heading">
+        <h1 id="genre-heading" className="font-mincho text-[32px] font-black leading-[1.3] text-sumi">
+          {selected ? (
+            <>
+              {selected.name}で、
+              <br />
+              何食べよか。
+            </>
+          ) : (
+            "何食べよか。"
+          )}
         </h1>
-        <p className="text-sm text-stone-600">ジャンルを選んでください。</p>
-        {showUnknown && <p className="text-sm text-stone-500">指定の地域が見つからないため、すべての地域で探します。</p>}
-        {pending && <p className="text-sm text-stone-500">読み込み中…</p>}
-        {error && <p className="text-sm text-red-700">{error.message}</p>}
+        <p className="text-[15px] text-sumi-soft">ジャンルを選んでください。</p>
+        {showUnknown && <p className="text-sm text-sumi-mute">指定の地域が見つからないため、すべての地域で探します。</p>}
+        {pending && <p className="text-sm text-sumi-mute">読み込み中…</p>}
+        {error && <p className="text-sm text-shu">{error.message}</p>}
         {!pending && genres && (
-          <BigChoiceGrid label="ジャンル">
-            <BigChoice to={resultsUrl(null)} icon="✨" label="すべてのジャンル" count={total} />
+          <ChoiceGrid label="ジャンル">
+            <ChoiceTile to={resultsUrl(null)} icon="✨" label="すべてのジャンル" count={total} />
             {genres.map((g) => (
-              <BigChoice key={g.slug} to={resultsUrl(g.slug)} icon={genreIcon(g.slug)} label={g.name} count={g.shopCount} />
+              <ChoiceTile key={g.slug} to={resultsUrl(g.slug)} icon={genreIcon(g.slug)} label={g.name} count={g.shopCount} />
             ))}
-          </BigChoiceGrid>
+          </ChoiceGrid>
         )}
       </section>
     </div>

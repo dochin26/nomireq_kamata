@@ -2,10 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { fetchPublicShop, type PublicShopDetail } from "./api";
-import { VisitedBadge } from "./VisitedBadge";
+import { SectionHeading } from "./SectionHeading";
+import { TagLabel, VisitedBadge } from "./VisitedBadge";
 import { budgetLabel, karaokeDetailLabel, priceLabel, seatLabel } from "./format";
 import { MAPS_EMBED_KEY, mapEmbedUrl, mapLinkUrl } from "./map";
 import { NotFoundPage } from "./NotFoundPage";
+import { PhotoCarousel } from "./PhotoCarousel";
 
 /** 店舗詳細（/shops/:id）。下書き・存在しない店舗・数値でない ID は「お店が見つかりません」 */
 export function ShopDetailPage() {
@@ -27,8 +29,8 @@ export function ShopDetailPage() {
   return (
     <div className="space-y-6">
       <BackLink />
-      {shop.isPending && <p className="text-sm text-stone-500">読み込み中…</p>}
-      {shop.isError && <p className="text-sm text-red-700">{shop.error.message}</p>}
+      {shop.isPending && <p className="text-sm text-sumi-mute">読み込み中…</p>}
+      {shop.isError && <p className="text-sm text-shu">{shop.error.message}</p>}
       {shop.data && <ShopDetail shop={shop.data} />}
     </div>
   );
@@ -48,7 +50,7 @@ function BackLink() {
           e.preventDefault();
           navigate(-1);
         }}
-        className="text-brand-700 underline-offset-2 hover:underline"
+        className="text-shu underline underline-offset-4 hover:text-shu-dark"
       >
         ← {hasHistory ? "戻る" : "お店を探す"}
       </Link>
@@ -74,32 +76,30 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
 
   return (
     <article className="space-y-8">
-      {shop.images.length > 0 && <Photos shop={shop} />}
+      {shop.images.length > 0 && <PhotoCarousel images={shop.images} name={shop.name} />}
 
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <VisitedBadge visited={shop.visited} />
-          <span className="rounded-full bg-brand-50 px-2 py-0.5 font-medium text-brand-700">{shop.area.name}</span>
+          <TagLabel>{shop.area.name}</TagLabel>
           {shop.genres.map((g) => (
-            <span key={g.slug} className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-600">
-              {g.name}
-            </span>
+            <TagLabel key={g.slug}>{g.name}</TagLabel>
           ))}
         </div>
-        <h1 className="text-2xl font-black leading-snug text-stone-800">{shop.name}</h1>
-        <p className="whitespace-pre-line leading-relaxed text-stone-700">{shop.introduction}</p>
+        <h1 className="font-mincho text-[32px] font-black leading-[1.3] text-sumi">{shop.name}</h1>
+        <p className="whitespace-pre-line text-[15px] leading-[1.9] text-sumi-soft">{shop.introduction}</p>
       </header>
 
       {shop.menus.length > 0 && (
         <Section title="おすすめメニュー">
-          <ul className="divide-y divide-stone-200 overflow-hidden rounded-2xl bg-white ring-1 ring-stone-200">
+          <ul className="divide-y divide-sumi border-y border-sumi">
             {shop.menus.map((m, i) => (
-              <li key={i} className="space-y-1 px-4 py-3">
+              <li key={i} className="space-y-1 px-1 py-3.5">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-bold text-stone-800">{m.name}</span>
-                  {m.price !== null && <span className="shrink-0 text-sm text-stone-600">{priceLabel(m.price)}</span>}
+                  <span className="font-bold text-sumi">{m.name}</span>
+                  {m.price !== null && <span className="shrink-0 font-mincho text-base font-bold text-sumi">{priceLabel(m.price)}</span>}
                 </div>
-                {m.comment && <p className="text-sm text-stone-500">{m.comment}</p>}
+                {m.comment && <p className="text-sm text-sumi-mute">{m.comment}</p>}
               </li>
             ))}
           </ul>
@@ -107,13 +107,13 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
       )}
 
       <Section title="お店の情報">
-        <dl className="divide-y divide-stone-200 overflow-hidden rounded-2xl bg-white text-sm ring-1 ring-stone-200">
+        <dl className="divide-y divide-sumi border-y border-sumi text-sm">
           {info
             .filter((row): row is [string, string] => row[1] !== null && row[1] !== "")
             .map(([label, value]) => (
-              <div key={label} className="grid grid-cols-[5.5rem_1fr] gap-3 px-4 py-3">
-                <dt className="font-medium text-stone-500">{label}</dt>
-                <dd className="whitespace-pre-line text-stone-800">{value}</dd>
+              <div key={label} className="grid grid-cols-[5.5rem_1fr] gap-3 px-1 py-3.5">
+                <dt className="font-bold text-sumi-mute">{label}</dt>
+                <dd className="whitespace-pre-line text-sumi">{value}</dd>
               </div>
             ))}
         </dl>
@@ -125,7 +125,7 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
                   href={l.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-block rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm text-stone-700 hover:bg-stone-50"
+                  className="inline-block rounded-md border-2 border-sumi bg-washi-light px-4 py-2.5 text-sm font-bold text-sumi hover:border-shu hover:text-shu"
                 >
                   {l.label} ↗
                 </a>
@@ -137,7 +137,7 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
 
       <Section title="地図">
         {MAPS_EMBED_KEY && (
-          <div className="aspect-[4/3] overflow-hidden rounded-2xl bg-stone-100 ring-1 ring-stone-200 sm:aspect-video">
+          <div className="aspect-[4/3] overflow-hidden rounded border border-sumi bg-washi-deep sm:aspect-video">
             <iframe
               title={`${shop.name}の地図`}
               src={mapEmbedUrl(MAPS_EMBED_KEY, shop)}
@@ -155,7 +155,7 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
             href={mapLinkUrl(shop)}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-block rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm text-stone-700 hover:bg-stone-50"
+            className="inline-block rounded-md border-2 border-sumi bg-washi-light px-4 py-2.5 text-sm font-bold text-sumi hover:border-shu hover:text-shu"
           >
             Google マップで開く ↗
           </a>
@@ -165,35 +165,10 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
   );
 }
 
-/** 写真（横にスクロール。1 枚だけなら横幅いっぱい） */
-function Photos({ shop }: { shop: PublicShopDetail }) {
-  const single = shop.images.length === 1;
-  return (
-    <div className="-mx-4 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" aria-label="写真">
-      {shop.images.map((img, i) => (
-        <div
-          key={img.large}
-          className={`aspect-[4/3] shrink-0 snap-center overflow-hidden rounded-2xl bg-stone-100 ${single ? "w-full" : "w-[85%] sm:w-[70%]"}`}
-        >
-          <img
-            src={img.large}
-            srcSet={`${img.small} 600w, ${img.large} 1600w`}
-            sizes="(min-width: 768px) 540px, 85vw"
-            alt={`${shop.name}の写真 ${i + 1}`}
-            loading={i === 0 ? "eager" : "lazy"}
-            decoding="async"
-            className="h-full w-full object-cover"
-          />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="space-y-3">
-      <h2 className="text-base font-bold text-stone-800">{title}</h2>
+    <section className="space-y-4">
+      <SectionHeading>{title}</SectionHeading>
       {children}
     </section>
   );
