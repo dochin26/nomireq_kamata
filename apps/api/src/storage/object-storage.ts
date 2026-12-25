@@ -7,12 +7,14 @@ import {
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   NoSuchKey,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 
 export type StoredObject = { body: Uint8Array; contentType: string };
+export type ListedObject = { key: string; lastModified: Date };
 
 export interface ObjectStorage {
   put(key: string, body: Uint8Array, contentType: string): Promise<void>;
@@ -20,6 +22,8 @@ export interface ObjectStorage {
   get(key: string): Promise<StoredObject | null>;
   /** まとめて削除する（ないキーは無視する） */
   delete(keys: readonly string[]): Promise<void>;
+  /** prefix で始まるファイルをすべて返す（掃除のコマンド用） */
+  list(prefix: string): Promise<ListedObject[]>;
 }
 
 export function createS3Storage(config: {
@@ -56,6 +60,18 @@ export function createS3Storage(config: {
       const res = await s3.send(new DeleteObjectsCommand({ Bucket, Delete: { Objects: keys.map((Key) => ({ Key })) } }));
       if (res.Errors?.length) throw new Error(`画像の削除に失敗しました: ${res.Errors.map((e) => e.Key).join(", ")}`);
     },
+    async list(prefix) {
+      const out: ListedObject[] = [];
+      let ContinuationToken: string | undefined;
+      do {
+        const res = await s3.send(new ListObjectsV2Command({ Bucket, Prefix: prefix, ContinuationToken }));
+        for (const o of res.Contents ?? []) {
+          if (o.Key) out.push({ key: o.Key, lastModified: o.LastModified ?? new Date(0) });
+        }
+        ContinuationToken = res.IsTruncated ? res.NextContinuationToken : undefined;
+      } while (ContinuationToken);
+      return out;
+    },
     /**
      * 開発用: バケットがなければ作る（本番のバケットは別途用意する）。
      * ストレージのコンテナを起動した直後は接続を受け付けないことがあるので、少し待ってやり直す
@@ -82,16 +98,22 @@ export function createS3Storage(config: {
 
 /** テスト用: メモリ上の保存先 */
 export function createMemoryStorage(): ObjectStorage & { keys(): string[] } {
-  const objects = new Map<string, StoredObject>();
+  const objects = new Map<string, StoredObject & { lastModified: Date }>();
   return {
     async put(key, body, contentType) {
-      objects.set(key, { body, contentType });
+      objects.set(key, { body, contentType, lastModified: new Date() });
     },
     async get(key) {
-      return objects.get(key) ?? null;
+      const o = objects.get(key);
+      return o ? { body: o.body, contentType: o.contentType } : null;
     },
     async delete(keys) {
       for (const key of keys) objects.delete(key);
+    },
+    async list(prefix) {
+      return [...objects]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, o]) => ({ key, lastModified: o.lastModified }));
     },
     keys: () => [...objects.keys()].sort(),
   };

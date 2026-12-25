@@ -9,6 +9,7 @@ import type { BudgetRange, KaraokeModel, SeatType } from "@kamata/shared";
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
 import { areas, genres, shopGenres, shops } from "../db/schema.js";
+import { firstImageByShop, type ImageUrls } from "../images/shop-images.js";
 import { MASTER_TABLES, type MasterKind, publishedShopCountSql } from "../masters/master-counts.js";
 
 export type PublicMaster = { slug: string; name: string; /** 公開中の店舗の数 */ shopCount: number };
@@ -26,6 +27,8 @@ export type PublicShopSummary = {
   budgetDinner: BudgetRange | null;
   /** 訪問済みか。訪問日は公開しない（管理者がいつどの店にいたかが分かってしまうため。日付は管理画面だけで使う） */
   visited: boolean;
+  /** 1 枚目の写真（なければ null） */
+  image: ImageUrls | null;
   firstPublishedAt: string;
 };
 
@@ -83,7 +86,11 @@ export async function listLatestPublicShops(
     genresByShop.set(shopId, [...(genresByShop.get(shopId) ?? []), { slug, name }]);
   }
 
-  return rows.map((r) => ({
+  const firstImages = await firstImageByShop(db, rows.map((r) => r.id));
+
+  return rows.map((r) => {
+    const image = firstImages.get(r.id);
+    return {
     id: r.id,
     name: r.name,
     // 公開中の店舗は紹介文・カラオケの有無・初公開日時が必須（CHECK 制約）
@@ -96,6 +103,8 @@ export async function listLatestPublicShops(
     budgetLunch: r.budgetLunch,
     budgetDinner: r.budgetDinner,
     visited: r.visitedOn !== null,
+    image: image ? { small: image.small, large: image.large } : null,
     firstPublishedAt: r.firstPublishedAt!.toISOString(),
-  }));
+    };
+  });
 }

@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
-import { areas, genres, shopGenres, shops } from "../src/db/schema.js";
+import { areas, genres, shopGenres, shopImages, shops } from "../src/db/schema.js";
 import { seedMasters } from "../src/db/seed.js";
 import { loadEnv } from "../src/env.js";
 import { TEST_DATABASE_URL } from "./global-setup.js";
@@ -97,6 +97,7 @@ describe("新着の店舗（/shops/latest）", () => {
       budgetLunch: null,
       budgetDinner: "2000_3000",
       visited: true,
+      image: null,
       firstPublishedAt: "2026-12-01T00:00:00.000Z",
     });
     for (const key of ["searchText", "googlePlaceId", "updatedAt", "createdAt", "status", "visitedOn"]) {
@@ -112,6 +113,21 @@ describe("新着の店舗（/shops/latest）", () => {
     expect(body).not.toContain("2026-12-10");
     const list = JSON.parse(body).shops as { name: string; visited: boolean }[];
     expect(Object.fromEntries(list.map((s) => [s.name, s.visited]))).toEqual({ 訪問済みの店: true, 気になる店: false });
+  });
+
+  it("1 枚目の写真（並び順の先頭）の URL を返す", async () => {
+    const withImages = await insertShop({ name: "写真のある店", firstPublishedAt: "2026-12-02T00:00:00Z" });
+    await insertShop({ name: "写真のない店" });
+    const key = (n: number) => `shops/${withImages.id}/0000000${n}-0000-4000-8000-000000000000`;
+    await db.insert(shopImages).values([
+      { shopId: withImages.id, objectKey: key(1), sortOrder: 20 },
+      { shopId: withImages.id, objectKey: key(2), sortOrder: 10 },
+    ]);
+    const list = (await (await get("/shops/latest")).json()).shops as { name: string; image: unknown }[];
+    expect(Object.fromEntries(list.map((s) => [s.name, s.image]))).toEqual({
+      写真のある店: { small: `/img/${key(2)}-s.webp`, large: `/img/${key(2)}-l.webp` },
+      写真のない店: null,
+    });
   });
 
   it("1 分キャッシュさせる（エラーはキャッシュさせない）", async () => {

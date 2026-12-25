@@ -7,6 +7,7 @@ import { createDb } from "../src/db/client.js";
 import { admins } from "../src/db/schema.js";
 import { seedMasters } from "../src/db/seed.js";
 import { loadEnv } from "../src/env.js";
+import { findOrphanImageFiles } from "../src/images/shop-images.js";
 import { createMemoryStorage } from "../src/storage/object-storage.js";
 import { TEST_DATABASE_URL } from "./global-setup.js";
 
@@ -297,5 +298,25 @@ describe("配信（/img）", () => {
     for (const path of ["/img/secret.txt", "/img/shops/1/../../secret.txt", "/img/shops/1/x-l.webp"]) {
       expect((await app.request(path)).status, path).toBe(404);
     }
+  });
+});
+
+describe("削除し損ねたファイルの掃除（images:gc）", () => {
+  const ORPHAN = "shops/1/00000000-0000-4000-8000-000000000000";
+  const later = () => new Date(Date.now() + 60_000);
+
+  it("DB に行のない画像ファイルだけを返し、登録済みの画像やアプリが作らない形のファイルは返さない", async () => {
+    const shop = await createShop();
+    await upload(shop.id, await makeImage({ width: 100, height: 100 }));
+    for (const size of ["l", "s"]) await storage.put(`${ORPHAN}-${size}.webp`, new Uint8Array([1]), "image/webp");
+    await storage.put("shops/memo.txt", new Uint8Array([1]), "text/plain");
+    await storage.put("other/x-l.webp", new Uint8Array([1]), "image/webp");
+
+    expect(await findOrphanImageFiles(db, storage, later())).toEqual([`${ORPHAN}-l.webp`, `${ORPHAN}-s.webp`]);
+  });
+
+  it("保存した直後のファイル（アップロードの途中で、まだ DB に行がないもの）は返さない", async () => {
+    await storage.put(`${ORPHAN}-l.webp`, new Uint8Array([1]), "image/webp");
+    expect(await findOrphanImageFiles(db, storage, new Date(Date.now() - 60 * 60_000))).toEqual([]);
   });
 });

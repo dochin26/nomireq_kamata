@@ -12,6 +12,7 @@
     "db:migrate": "pnpm --filter @kamata/api db:migrate",
     "db:seed": "pnpm --filter @kamata/api db:seed",
     "db:reindex-search": "pnpm --filter @kamata/api db:reindex-search",
-    "admin:create": "pnpm --filter @kamata/api admin:create"
+    "admin:create": "pnpm --filter @kamata/api admin:create",
+    "images:gc": "pnpm --filter @kamata/api images:gc"
   }
 }
