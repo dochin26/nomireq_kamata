@@ -7,7 +7,7 @@ import { createDb } from "../src/db/client.js";
 import { admins } from "../src/db/schema.js";
 import { seedMasters } from "../src/db/seed.js";
 import { loadEnv } from "../src/env.js";
-import { findOrphanImageFiles } from "../src/images/shop-images.js";
+import { backfillOgImages, findOrphanImageFiles } from "../src/images/shop-images.js";
 import { createMemoryStorage } from "../src/storage/object-storage.js";
 import { TEST_DATABASE_URL } from "./global-setup.js";
 
@@ -95,12 +95,28 @@ describe("アップロード", () => {
     expect(res.status).toBe(201);
     const { images } = await res.json();
     expect(images).toEqual([{ id: expect.any(Number), small: expect.stringMatching(/^\/img\/shops\/1\/[0-9a-f-]{36}-s\.webp$/), large: expect.stringMatching(/-l\.webp$/) }]);
-    expect(storage.keys()).toHaveLength(2);
+    expect(storage.keys()).toHaveLength(3);
 
     const large = await fetchImage(images[0].large);
     expect(large.meta).toMatchObject({ format: "webp", width: 1600, height: 1067 });
     const small = await fetchImage(images[0].small);
     expect(small.meta).toMatchObject({ format: "webp", width: 600, height: 400 });
+  });
+
+  it("共有したときのプレビュー用に、1200×630 に切り抜いた JPEG も作る（縦長の写真でも同じ大きさ）", async () => {
+    for (const [width, height] of [
+      [3000, 2000],
+      [1500, 3000],
+      [400, 300], // 小さい画像も 1200×630 にする（各サービスが勧める大きさ）
+    ] as const) {
+      const { images } = await (await upload((await createShop()).id, await makeImage({ width, height }))).json();
+      const res = await getImage(images[0].large.replace(/-l\.webp$/, "-og.jpg"));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("image/jpeg");
+      const meta = await sharp(new Uint8Array(await res.arrayBuffer())).metadata();
+      expect(meta).toMatchObject({ format: "jpeg", width: 1200, height: 630 });
+      expect(meta.exif).toBeUndefined();
+    }
   });
 
   it("撮影場所などのメタデータ（EXIF）は残さない", async () => {
@@ -132,7 +148,7 @@ describe("アップロード", () => {
     // 拡張子・Content-Type を JPEG と偽っても、中身が画像でなければ受け付けない
     const fake = await upload(shop.id, new TextEncoder().encode("not an image"), { filename: "evil.jpg", type: "image/jpeg" });
     expect(fake.status).toBe(400);
-    expect(storage.keys()).toHaveLength(4); // PNG と WebP の 2 枚分だけ
+    expect(storage.keys()).toHaveLength(6); // PNG と WebP の 2 枚分だけ（1 枚につき大・小・プレビュー用の 3 つ）
   });
 
   it("画素数が 5000 万を超える画像は、展開する前に断る（ファイルが小さくても）", async () => {
@@ -162,7 +178,7 @@ describe("アップロード", () => {
     const res = await upload(shop.id, image);
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("画像は 1 店舗 5 枚までです");
-    expect(storage.keys()).toHaveLength(10);
+    expect(storage.keys()).toHaveLength(15);
   });
 
   it("同時にアップロードしても 5 枚を超えない", async () => {
@@ -171,7 +187,7 @@ describe("アップロード", () => {
     const statuses = (await Promise.all(Array.from({ length: 8 }, () => upload(shop.id, image)))).map((r) => r.status);
     expect(statuses.filter((s) => s === 201)).toHaveLength(5);
     expect(statuses.filter((s) => s === 409)).toHaveLength(3);
-    expect(storage.keys()).toHaveLength(10);
+    expect(storage.keys()).toHaveLength(15);
   });
 
   it("存在しない店舗には 404 で、ストレージにも残さない", async () => {
@@ -226,12 +242,12 @@ describe("並び替え・削除", () => {
     expect(res.status).toBe(409);
   });
 
-  it("1 枚削除すると、ストレージのファイル（大・小）も消える", async () => {
+  it("1 枚削除すると、ストレージのファイル（大・小・プレビュー用）も消える", async () => {
     const { shop, images } = await shopWithImages(2);
     const res = await call("DELETE", `/shops/${shop.id}/images/${images[0]!.id}`);
     expect(res.status).toBe(200);
     expect((await res.json()).images).toEqual([images[1]]);
-    expect(storage.keys()).toHaveLength(2);
+    expect(storage.keys()).toHaveLength(3);
     expect((await getImage(images[0]!.large)).status).toBe(404);
     expect((await call("DELETE", `/shops/${shop.id}/images/${images[0]!.id}`)).status).toBe(404);
   });
@@ -240,14 +256,14 @@ describe("並び替え・削除", () => {
     const { images } = await shopWithImages(1);
     const other = await createShop("別の店");
     expect((await call("DELETE", `/shops/${other.id}/images/${images[0]!.id}`)).status).toBe(404);
-    expect(storage.keys()).toHaveLength(2);
+    expect(storage.keys()).toHaveLength(3);
   });
 
   it("店舗を削除すると、その店舗の画像ファイルもすべて消える", async () => {
     const { shop } = await shopWithImages(3);
     const { shop: other } = await shopWithImages(1);
     expect((await call("DELETE", `/shops/${shop.id}`)).status).toBe(204);
-    expect(storage.keys()).toHaveLength(2);
+    expect(storage.keys()).toHaveLength(3);
     expect(storage.keys().every((k) => k.startsWith(`shops/${other.id}/`))).toBe(true);
   });
 });
@@ -301,6 +317,25 @@ describe("配信（/img）", () => {
   });
 });
 
+describe("プレビュー用の画像の追加（images:backfill-og）", () => {
+  it("プレビュー用の画像がない画像にだけ、大きいサイズから作って足す", async () => {
+    const shop = await createShop();
+    const { images } = await (await upload(shop.id, await makeImage({ width: 800, height: 600 }))).json();
+    await upload(shop.id, await makeImage({ width: 800, height: 600 }));
+    // 1 枚目だけ、プレビュー用の画像を作るようにする前にアップロードした形にする
+    const ogKey = images[0].large.slice("/img/".length).replace(/-l\.webp$/, "-og.jpg");
+    await storage.delete([ogKey]);
+    expect(storage.keys()).toHaveLength(5);
+
+    expect(await backfillOgImages(db, storage)).toBe(1);
+    expect(storage.keys()).toHaveLength(6);
+    const og = await storage.get(ogKey);
+    expect(og?.contentType).toBe("image/jpeg");
+    expect(await sharp(og!.body).metadata()).toMatchObject({ format: "jpeg", width: 1200, height: 630 });
+    expect(await backfillOgImages(db, storage)).toBe(0); // 2 回目は何もしない
+  });
+});
+
 describe("削除し損ねたファイルの掃除（images:gc）", () => {
   const ORPHAN = "shops/1/00000000-0000-4000-8000-000000000000";
   const later = () => new Date(Date.now() + 60_000);
@@ -309,10 +344,11 @@ describe("削除し損ねたファイルの掃除（images:gc）", () => {
     const shop = await createShop();
     await upload(shop.id, await makeImage({ width: 100, height: 100 }));
     for (const size of ["l", "s"]) await storage.put(`${ORPHAN}-${size}.webp`, new Uint8Array([1]), "image/webp");
+    await storage.put(`${ORPHAN}-og.jpg`, new Uint8Array([1]), "image/jpeg");
     await storage.put("shops/memo.txt", new Uint8Array([1]), "text/plain");
     await storage.put("other/x-l.webp", new Uint8Array([1]), "image/webp");
 
-    expect(await findOrphanImageFiles(db, storage, later())).toEqual([`${ORPHAN}-l.webp`, `${ORPHAN}-s.webp`]);
+    expect(await findOrphanImageFiles(db, storage, later())).toEqual([`${ORPHAN}-l.webp`, `${ORPHAN}-og.jpg`, `${ORPHAN}-s.webp`]);
   });
 
   it("保存した直後のファイル（アップロードの途中で、まだ DB に行がないもの）は返さない", async () => {

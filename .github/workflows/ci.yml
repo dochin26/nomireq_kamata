@@ -43,6 +43,7 @@ jobs:
           DATABASE_URL: postgres://kamata:kamata@127.0.0.1:5433/kamata_test
           ADMIN_ORIGIN: https://admin.example.invalid
           ADMIN_HOST: admin.example.invalid
+          PUBLIC_ORIGIN: https://public.example.invalid
           CF_ACCESS_TEAM_DOMAIN: team.example.invalid
           CF_ACCESS_AUD: ci-smoke-test
           # 本番では画像の保存先が必須なのでダミーを渡す（起動確認ではストレージに接続しない）

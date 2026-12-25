@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => {
       // API と店舗画像（/img）は API サーバーへ中継する
       proxy: { "/api": "http://localhost:8787", "/img": "http://localhost:8787" },
     },
+    // public/ のファイル（共有したときのプレビューの画像など）は公開サイトだけで使う
+    publicDir: isAdmin ? false : "public",
     build: {
       outDir: isAdmin ? "dist/admin" : "dist/public",
       assetsDir: isAdmin ? "admin-assets" : "assets",

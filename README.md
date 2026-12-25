@@ -17,6 +17,7 @@ pnpm dev            # API: http://localhost:8787 / Web: http://localhost:5173
 
 - 検索の正規化のルール（`packages/shared` の `normalizeForSearch` / `buildShopSearchText`）を変えたときは、`pnpm db:reindex-search` で全店舗の検索用の文字列を作り直す
 - `pnpm images:gc` は、削除し損ねた店舗画像のファイル（DB に行がないもの）を探す。まず付けずに実行して対象を確かめ、`pnpm images:gc --delete` で消す。月 1 回くらいで十分（保存から 1 時間たっていないファイルは対象外）
+- `pnpm images:backfill-og` は、共有したときのプレビュー用の画像（`-og.jpg`）がない店舗画像に、大きいサイズから作って足す（プレビュー用の画像を作るようにする前にアップロードした画像のため。何度実行してもよい）
 
 - 公開サイト: http://localhost:5173/
 - 管理画面: http://localhost:5173/admin/ （本番は `kamata-admin.<ドメイン>` の直下）

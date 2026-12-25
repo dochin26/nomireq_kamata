@@ -1,15 +1,16 @@
 /**
  * 店舗の画像の登録・並び替え・削除と、配信する URL。
  * - 受け付けるのは JPEG・PNG・WebP（ファイル名や Content-Type ではなく、中身を sharp で読んで判定する）
- * - 保存する前に、撮影時の向きに合わせて回転し、WebP の大（詳細用）・小（一覧用）の 2 サイズにする。
+ * - 保存する前に、撮影時の向きに合わせて回転し、WebP の大（詳細用）・小（一覧用）と、
+ *   共有したときのプレビュー用（OGP。1200×630 に切り抜いた JPEG。LINE などは WebP を表示しないことがあるため）の 3 つを作る。
  *   sharp は既定でメタデータ（EXIF の撮影場所など）を書き出さないので、位置情報は残らない
  * - 画像ファイルはオブジェクトストレージ、並び順などは shop_images に持つ
- *   （object_key は "shops/<店舗ID>/<UUID>"。実際のファイルは "<object_key>-l.webp" と "-s.webp"）
+ *   （object_key は "shops/<店舗ID>/<UUID>"。実際のファイルは "<object_key>-l.webp"・"-s.webp"・"-og.jpg"）
  */
 import { randomUUID } from "node:crypto";
 import { IMAGE_LIMITS } from "@kamata/shared";
 import { asc, eq, inArray, sql } from "drizzle-orm";
-import sharp, { type Metadata } from "sharp";
+import sharp, { type Metadata, type Sharp } from "sharp";
 import type { Db, DbExecutor } from "../db/client.js";
 import { shopImages, shops } from "../db/schema.js";
 import type { ObjectStorage } from "../storage/object-storage.js";
@@ -17,21 +18,35 @@ import type { ObjectStorage } from "../storage/object-storage.js";
 export type ShopImage = { id: number; small: string; large: string };
 export type ImageUrls = Omit<ShopImage, "id">;
 
-const SIZES = { l: IMAGE_LIMITS.largeSize, s: IMAGE_LIMITS.smallSize } as const;
-type Size = keyof typeof SIZES;
+/** 共有したときのプレビューの画像の大きさ（各サービスが勧める 1.91:1） */
+export const OG_IMAGE_SIZE = { width: 1200, height: 630 } as const;
+
+/** 1 枚の画像から作るファイル（object_key のあとに付ける名前と形式） */
+const VARIANTS = {
+  l: { suffix: "-l.webp", contentType: "image/webp" },
+  s: { suffix: "-s.webp", contentType: "image/webp" },
+  og: { suffix: "-og.jpg", contentType: "image/jpeg" },
+} as const;
+type Variant = keyof typeof VARIANTS;
+const VARIANT_NAMES = Object.keys(VARIANTS) as Variant[];
+
+/** 共有したときのプレビューの画像の URL（/img/<object_key>-og.jpg） */
+export function ogImageUrl(objectKey: string): string {
+  return `/img/${objectKey}${VARIANTS.og.suffix}`;
+}
 
 /** 配信する URL（/img/<object_key>-<l|s>.webp） */
 export function imageUrls(objectKey: string): ImageUrls {
   return { small: `/img/${objectKey}-s.webp`, large: `/img/${objectKey}-l.webp` };
 }
 
-/** ストレージ上のファイル（大・小） */
+/** ストレージ上のファイル（大・小・プレビュー用） */
 function fileKeys(objectKey: string): string[] {
-  return (Object.keys(SIZES) as Size[]).map((size) => `${objectKey}-${size}.webp`);
+  return VARIANT_NAMES.map((v) => `${objectKey}${VARIANTS[v].suffix}`);
 }
 
 /** /img/ のあとに来てよいファイル名（ほかのパスでストレージの中身を読ませない） */
-export const IMAGE_FILE_PATTERN = /^(shops\/\d+\/[0-9a-f-]{36})-(l|s)\.webp$/;
+export const IMAGE_FILE_PATTERN = /^(shops\/\d+\/[0-9a-f-]{36})-(l\.webp|s\.webp|og\.jpg)$/;
 
 /**
  * 配信してよい画像か。DB に行がある画像だけを配信し（削除し損ねたファイルは出さない）、
@@ -52,8 +67,16 @@ export async function findImageForDelivery(db: DbExecutor, filePath: string): Pr
 
 export class ImageInputError extends Error {}
 
-/** アップロードされた画像を、保存する WebP（大・小）にする */
-export async function processImage(input: Uint8Array): Promise<Record<Size, Uint8Array>> {
+/** 共有したときのプレビュー用の画像（1200×630 に切り抜いた JPEG。メタデータは書き出さない） */
+function toOgImage(image: Sharp): Promise<Buffer> {
+  return image
+    .resize({ ...OG_IMAGE_SIZE, fit: "cover", position: "attention" }) // 目立つ部分（看板・料理）が残るように切り抜く
+    .jpeg({ quality: 82, mozjpeg: true })
+    .toBuffer();
+}
+
+/** アップロードされた画像を、保存するファイル（WebP の大・小と、プレビュー用の JPEG）にする */
+export async function processImage(input: Uint8Array): Promise<Record<Variant, Uint8Array>> {
   // 画素数の上限を超える画像は、展開する前に断る。metadata はヘッダーだけを読み展開しないので、
   // ここでは上限を付けずに読んで理由を伝え（付けると「読み込めない」と区別できない）、展開するときだけ上限を付ける
   const options = { limitInputPixels: IMAGE_LIMITS.maxPixels };
@@ -69,17 +92,15 @@ export async function processImage(input: Uint8Array): Promise<Record<Size, Uint
   if ((meta.width ?? 0) * (meta.height ?? 0) > IMAGE_LIMITS.maxPixels) {
     throw new ImageInputError(`画像の画素数が大きすぎます（${IMAGE_LIMITS.maxPixels / 10_000} 万画素まで）`);
   }
-  // 展開は 1 回にし、大・小はその複製から作る
+  // 展開は 1 回にし、それぞれのファイルはその複製から作る
   const base = sharp(input, options).rotate(); // 撮影時の向き（EXIF の Orientation）に合わせて回転する
-  const out = {} as Record<Size, Uint8Array>;
-  for (const [size, px] of Object.entries(SIZES) as [Size, number][]) {
-    out[size] = await base
-      .clone()
-      .resize({ width: px, height: px, fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 80 })
-      .toBuffer();
-  }
-  return out;
+  const webp = (px: number) =>
+    base.clone().resize({ width: px, height: px, fit: "inside", withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+  return {
+    l: await webp(IMAGE_LIMITS.largeSize),
+    s: await webp(IMAGE_LIMITS.smallSize),
+    og: await toOgImage(base.clone()),
+  };
 }
 
 export async function listShopImages(db: DbExecutor, shopId: number): Promise<ShopImage[]> {
@@ -89,6 +110,17 @@ export async function listShopImages(db: DbExecutor, shopId: number): Promise<Sh
     .where(eq(shopImages.shopId, shopId))
     .orderBy(asc(shopImages.sortOrder), asc(shopImages.id));
   return rows.map((r) => ({ id: r.id, ...imageUrls(r.objectKey) }));
+}
+
+/** 店舗の 1 枚目の画像の object_key（なければ null） */
+export async function firstImageKey(db: DbExecutor, shopId: number): Promise<string | null> {
+  const [row] = await db
+    .select({ objectKey: shopImages.objectKey })
+    .from(shopImages)
+    .where(eq(shopImages.shopId, shopId))
+    .orderBy(asc(shopImages.sortOrder), asc(shopImages.id))
+    .limit(1);
+  return row?.objectKey ?? null;
 }
 
 /** 店舗ごとの 1 枚目の画像（一覧のカード用） */
@@ -116,7 +148,7 @@ export type AddImageResult =
 export async function addShopImage(db: Db, storage: ObjectStorage, shopId: number, input: Uint8Array): Promise<AddImageResult> {
   const files = await processImage(input);
   const objectKey = `shops/${shopId}/${randomUUID()}`;
-  await Promise.all((Object.keys(files) as Size[]).map((size) => storage.put(`${objectKey}-${size}.webp`, files[size], "image/webp")));
+  await Promise.all(VARIANT_NAMES.map((v) => storage.put(`${objectKey}${VARIANTS[v].suffix}`, files[v], VARIANTS[v].contentType)));
 
   let result: AddImageResult;
   try {
@@ -217,4 +249,27 @@ export async function findOrphanImageFiles(db: DbExecutor, storage: ObjectStorag
     })
     .map((f) => f.key)
     .sort();
+}
+
+/**
+ * プレビュー用の画像（-og.jpg）がない画像に、大きいサイズ（-l.webp）から作って足す。
+ * プレビュー用の画像を作るようにする前にアップロードした画像のため（pnpm images:backfill-og）。
+ * @returns 足した数
+ */
+export async function backfillOgImages(db: DbExecutor, storage: ObjectStorage): Promise<number> {
+  const existing = new Set((await storage.list("shops/")).map((f) => f.key));
+  const rows = await db.select({ objectKey: shopImages.objectKey }).from(shopImages).orderBy(asc(shopImages.id));
+  let added = 0;
+  for (const { objectKey } of rows) {
+    const ogKey = `${objectKey}${VARIANTS.og.suffix}`;
+    if (existing.has(ogKey)) continue;
+    const large = await storage.get(`${objectKey}${VARIANTS.l.suffix}`);
+    if (!large) {
+      console.warn(`大きいサイズの画像がないため、プレビュー用の画像を作れませんでした: ${objectKey}`);
+      continue;
+    }
+    await storage.put(ogKey, await toOgImage(sharp(large.body)), VARIANTS.og.contentType);
+    added++;
+  }
+  return added;
 }

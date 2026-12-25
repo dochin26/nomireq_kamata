@@ -147,6 +147,7 @@ describe("環境変数", () => {
     DATABASE_URL,
     ADMIN_ORIGIN: "https://kamata-admin.example.com",
     ADMIN_HOST: "kamata-admin.example.com",
+    PUBLIC_ORIGIN: "https://kamata.example.com",
     CF_ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.com",
     CF_ACCESS_AUD: "aud",
     S3_ENDPOINT: "https://storage.example.com",
@@ -161,6 +162,10 @@ describe("環境変数", () => {
 
   it("本番で ADMIN_HOST がないと起動に失敗する", () => {
     expect(() => loadEnv({ ...prod, ADMIN_HOST: undefined })).toThrow(/ADMIN_HOST/);
+  });
+
+  it("本番で PUBLIC_ORIGIN がないと起動に失敗する", () => {
+    expect(() => loadEnv({ ...prod, PUBLIC_ORIGIN: undefined })).toThrow(/PUBLIC_ORIGIN/);
   });
 
   it("本番で画像の保存先（S3）の設定がないと起動に失敗する", () => {

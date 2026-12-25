@@ -6,6 +6,7 @@ import { createApp, hostOf } from "./app.js";
 import { createAccessVerifier } from "./auth/cf-access.js";
 import { createDb } from "./db/client.js";
 import { loadEnv, s3Configured } from "./env.js";
+import { renderPublicHtml } from "./public/ogp.js";
 import { createS3Storage } from "./storage/object-storage.js";
 
 const env = loadEnv();
@@ -50,11 +51,18 @@ if (env.NODE_ENV === "production") {
   const serveAdminAssets = serveStatic({ root: adminDist });
   app.use("/assets/*", (c, next) => (isAdminHost(c.req.header("host")) ? next() : servePublicAssets(c, next)));
   app.use("/admin-assets/*", (c, next) => (isAdminHost(c.req.header("host")) ? serveAdminAssets(c, next) : next()));
-  app.get("*", (c) => {
+  // 本番では必須（loadEnv で確かめている）
+  const publicOrigin = env.PUBLIC_ORIGIN!;
+  app.get("*", async (c) => {
     if (["/api/", "/img/", "/assets/", "/admin-assets/"].some((prefix) => c.req.path.startsWith(prefix))) {
       return c.notFound();
     }
-    return c.html(isAdminHost(c.req.header("host")) ? adminHtml : publicHtml);
+    if (isAdminHost(c.req.header("host"))) return c.html(adminHtml);
+    // 共有したときのプレビュー（OGP）とタイトルを、ページごとに差し込む（店舗詳細は店名・紹介文・写真）
+    // 店舗詳細の形の URL なのに公開中の店舗がないときは 404（画面は同じ HTML で「お店が見つかりません」を出す）
+    const url = new URL(c.req.url);
+    const page = await renderPublicHtml(db, publicHtml, url.pathname + url.search, publicOrigin);
+    return c.html(page.html, page.status);
   });
 }
 
