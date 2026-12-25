@@ -465,7 +465,7 @@ export const shopImageOrderSchema = z.object({
 
 /**
  * URL のクエリの形（公開サイトの /shops と、API の GET /api/public/shops で同じ形を使う）:
- *   area=<slug>  genre=<slug>,<slug>  seat=counter,table  karaoke=1  model=dam,joysound  q=<キーワード>  page=<n>
+ *   area=<slug>  genre=<slug>,<slug>  seat=counter,table  karaoke=1  model=dam,joysound  visited=1  q=<キーワード>  page=<n>
  * 複数選べる条件はカンマ区切り。既定値（すべて・指定なし・1 ページ目）はクエリに入れない。
  */
 export const PUBLIC_SEARCH_LIMITS = {
@@ -494,12 +494,23 @@ export type PublicSearch = {
   karaoke: boolean;
   /** カラオケの機種（どれかに当てはまれば OK） */
   models: KaraokeSearchModel[];
+  /** 訪問済みのお店だけ */
+  visited: boolean;
   /** キーワード（前後の空白は除く） */
   q: string;
   page: number;
 };
 
-export const EMPTY_PUBLIC_SEARCH: PublicSearch = { area: null, genres: [], seats: [], karaoke: false, models: [], q: "", page: 1 };
+export const EMPTY_PUBLIC_SEARCH: PublicSearch = {
+  area: null,
+  genres: [],
+  seats: [],
+  karaoke: false,
+  models: [],
+  visited: false,
+  q: "",
+  page: 1,
+};
 
 /** カンマ区切りの値を、空を除き重複をなくした配列にする */
 function splitList(value: string | null | undefined): string[] {
@@ -525,6 +536,7 @@ export const publicSearchQuerySchema = z
     seat: listParam(z.enum(SEAT_TYPES), SEAT_TYPES.length),
     karaoke: z.enum(["1"]).optional(),
     model: listParam(z.enum(KARAOKE_SEARCH_MODELS), KARAOKE_SEARCH_MODELS.length),
+    visited: z.enum(["1"]).optional(),
     q: z.string().max(PUBLIC_SEARCH_LIMITS.keyword).optional(),
     page: z.coerce.number().int().min(1).max(PUBLIC_SEARCH_LIMITS.maxPage).default(1),
   })
@@ -535,6 +547,7 @@ export const publicSearchQuerySchema = z
       seats: v.seat,
       karaoke: v.karaoke === "1" || v.model.length > 0,
       models: v.model,
+      visited: v.visited === "1",
       q: v.q?.trim() ?? "",
       page: v.page,
     }),
@@ -558,6 +571,7 @@ export function parsePublicSearch(params: { get(key: string): string | null }): 
     seats: splitList(params.get("seat")).filter(isSeatType),
     karaoke: params.get("karaoke") === "1" || models.length > 0,
     models,
+    visited: params.get("visited") === "1",
     q: (params.get("q") ?? "").trim().slice(0, PUBLIC_SEARCH_LIMITS.keyword),
     page: Number.isInteger(page) && page >= 1 && page <= PUBLIC_SEARCH_LIMITS.maxPage ? page : 1,
   };
@@ -571,6 +585,7 @@ export function toPublicSearchParams(search: PublicSearch): URLSearchParams {
   if (search.seats.length > 0) params.set("seat", SEAT_TYPES.filter((s) => search.seats.includes(s)).join(","));
   if (search.karaoke || search.models.length > 0) params.set("karaoke", "1");
   if (search.models.length > 0) params.set("model", KARAOKE_SEARCH_MODELS.filter((m) => search.models.includes(m)).join(","));
+  if (search.visited) params.set("visited", "1");
   const q = search.q.trim();
   if (q) params.set("q", q);
   if (search.page > 1) params.set("page", String(search.page));

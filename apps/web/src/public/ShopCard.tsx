@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { Link } from "react-router";
 import type { PublicShopSummary } from "./api";
+import { VisitedBadge } from "./VisitedBadge";
 import { budgetLabel, karaokeLabel, seatLabel } from "./format";
 
 /** 店舗のカード（一覧用）。押すと店舗詳細へ */
@@ -35,6 +36,7 @@ export function ShopCard({ shop }: { shop: PublicShopSummary }) {
         </div>
         <div className="space-y-2 p-4">
           <div id={`${id}-tags`} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <VisitedBadge visited={shop.visited} />
             <span className="rounded-full bg-brand-50 px-2 py-0.5 font-medium text-brand-700">{shop.area.name}</span>
             {shop.genres.map((g) => (
               <span key={g.slug} className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-600">

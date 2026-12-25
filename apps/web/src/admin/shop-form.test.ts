@@ -52,7 +52,7 @@ describe("フォームと API の値の変換", () => {
     const form = formFromShop(detail);
     expect(form).toMatchObject({ introduction: "", businessHours: "", regularHoliday: "日曜", websiteUrl: "" });
     expect(form.googlePlaceId).toBe("place-1"); // #8 で編集する項目
-    expect(form.visitedOn).toBe("2026-12-20"); // #12 で編集する項目
+    expect(form.visitedOn).toBe("2026-12-20");
     expect(form.menus).toEqual([{ key: expect.any(String), name: "餃子", comment: "", price: 400 }]);
   });
 
