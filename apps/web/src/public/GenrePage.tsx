@@ -1,0 +1,61 @@
+import { EMPTY_PUBLIC_SEARCH, toPublicSearchParams } from "@kamata/shared";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router";
+import { fetchAreaGenres, fetchPublicMasters } from "./api";
+import { resolveArea } from "./area";
+import { BigChoice, BigChoiceGrid } from "./BigChoice";
+import { genreIcon } from "./genre-icons";
+
+/**
+ * ジャンル選び（/genres?area=…。area がなければすべての地域）。
+ * ジャンルを押すと、その地域・ジャンルの検索結果（/shops?…）へ進む。
+ */
+export function GenrePage() {
+  const [params] = useSearchParams();
+  const masters = useQuery({ queryKey: ["public", "masters"], queryFn: fetchPublicMasters });
+  // 存在しない地域の URL（打ち間違い・古いリンク）は、すべての地域として扱う
+  const { selected, unknown } = resolveArea(masters.data?.areas, params.get("area"));
+  const area = selected?.slug ?? null;
+
+  // 地域を選んでいれば、その地域のお店の数で出す
+  const areaGenres = useQuery({
+    queryKey: ["public", "area-genres", area],
+    queryFn: () => fetchAreaGenres(area!),
+    enabled: area !== null,
+  });
+  const genres = area === null ? masters.data?.genres : (areaGenres.data ?? undefined);
+  const pending = masters.isPending || (area !== null && areaGenres.isPending);
+  const error = masters.error ?? areaGenres.error;
+  const total = area === null ? masters.data?.areas.reduce((sum, a) => sum + a.shopCount, 0) : selected?.shopCount;
+  const resultsUrl = (genre: string | null) => {
+    const query = toPublicSearchParams({ ...EMPTY_PUBLIC_SEARCH, area, genres: genre ? [genre] : [] }).toString();
+    return query ? `/shops?${query}` : "/shops";
+  };
+
+  return (
+    <div className="space-y-6">
+      <p className="pt-2 text-sm">
+        <Link to="/" className="text-brand-700 underline-offset-2 hover:underline">
+          ← 地域を選び直す
+        </Link>
+      </p>
+      <section className="space-y-3" aria-labelledby="genre-heading">
+        <h1 id="genre-heading" className="text-2xl font-black leading-snug text-stone-800">
+          {selected ? `${selected.name}で、何食べよか。` : "何食べよか。"}
+        </h1>
+        <p className="text-sm text-stone-600">ジャンルを選んでください。</p>
+        {unknown && <p className="text-sm text-stone-500">指定の地域が見つからないため、すべての地域で探します。</p>}
+        {pending && <p className="text-sm text-stone-500">読み込み中…</p>}
+        {error && <p className="text-sm text-red-700">{error.message}</p>}
+        {!pending && genres && (
+          <BigChoiceGrid label="ジャンル">
+            <BigChoice to={resultsUrl(null)} icon="✨" label="すべてのジャンル" count={total} />
+            {genres.map((g) => (
+              <BigChoice key={g.slug} to={resultsUrl(g.slug)} icon={genreIcon(g.slug)} label={g.name} count={g.shopCount} />
+            ))}
+          </BigChoiceGrid>
+        )}
+      </section>
+    </div>
+  );
+}

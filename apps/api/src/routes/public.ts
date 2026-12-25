@@ -2,7 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { PUBLIC_SEARCH_LIMITS, publicSearchQuerySchema } from "@kamata/shared";
 import { z } from "zod";
-import { listLatestPublicShops, listPublicMasters, searchPublicShops } from "../public/public-shops.js";
+import { listLatestPublicShops, listPublicGenresInArea, listPublicMasters, searchPublicShops } from "../public/public-shops.js";
 import type { Db } from "../db/client.js";
 
 export const LATEST_SHOPS_LIMIT = { default: 6, max: 24 } as const;
@@ -33,6 +33,12 @@ export function createPublicRoutes(db: Db) {
       if (c.res.status === 200) c.header("cache-control", PUBLIC_CACHE_CONTROL);
     })
     .get("/masters", async (c) => c.json(await listPublicMasters(db), 200))
+    // エリアを選んだ後のジャンル選び（数はそのエリアの公開中の店舗だけ）
+    .get("/areas/:slug/genres", async (c) => {
+      const list = await listPublicGenresInArea(db, c.req.param("slug"));
+      if (!list) return c.json({ error: "エリアが見つかりません" }, 404);
+      return c.json({ genres: list }, 200);
+    })
     .get("/shops/latest", latestQuery, async (c) => {
       const { limit, area } = c.req.valid("query");
       return c.json({ shops: await listLatestPublicShops(db, { limit, areaSlug: area }) }, 200);

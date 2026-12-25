@@ -274,6 +274,24 @@ describe("エリア・ジャンル（/masters）", () => {
     expect(areaList[0]).not.toHaveProperty("isActive");
   });
 
+  it("エリアごとのジャンル（/areas/:slug/genres）は、そのエリアの公開中の店舗だけを数える", async () => {
+    await insertShop({ name: "東口のスナック", area: "higashiguchi", genres: ["snack"] });
+    await insertShop({ name: "西口のスナック", area: "nishiguchi", genres: ["snack", "bar"] });
+    await insertShop({ name: "東口の下書き", area: "higashiguchi", genres: ["bar"], published: false });
+    const res = await get("/areas/higashiguchi/genres");
+    expect(res.status).toBe(200);
+    const list = (await res.json()).genres as { slug: string; shopCount: number }[];
+    const count = (slug: string) => list.find((g) => g.slug === slug)?.shopCount;
+    expect([count("snack"), count("bar"), count("ramen")]).toEqual([1, 0, 0]);
+    expect(list.map((g) => g.slug)).toEqual((await (await get("/masters")).json()).genres.map((g: { slug: string }) => g.slug));
+  });
+
+  it("公開サイトに出ないエリアのジャンルは 404", async () => {
+    await db.update(areas).set({ isActive: false }).where(eq(areas.slug, "nishiguchi"));
+    expect((await get("/areas/nishiguchi/genres")).status).toBe(404);
+    expect((await get("/areas/unknown/genres")).status).toBe(404);
+  });
+
   it("非表示の項目は、公開中の店舗が使っていれば返し、使っていなければ返さない", async () => {
     await db.update(areas).set({ isActive: false }).where(eq(areas.slug, "nishiguchi"));
     await db.update(areas).set({ isActive: false }).where(eq(areas.slug, "keikyu-kamata"));

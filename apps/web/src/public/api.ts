@@ -27,6 +27,14 @@ export async function fetchLatestShops(opts: { limit?: number; area?: string } =
   return (await res.json()).shops;
 }
 
+/** エリアを選んだ後のジャンル（数はそのエリアの公開中の店舗だけ）。公開サイトに出ないエリアなら null */
+export async function fetchAreaGenres(areaSlug: string): Promise<PublicMaster[] | null> {
+  const res = await publicApi.areas[":slug"].genres.$get({ param: { slug: areaSlug } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(LOAD_FAILED);
+  return (await res.json()).genres;
+}
+
 /** 店舗の検索（URL と同じ形のクエリで送る） */
 export async function searchShops(search: PublicSearch): Promise<PublicSearchResult> {
   const res = await publicApi.shops.$get({ query: Object.fromEntries(toPublicSearchParams(search)) });

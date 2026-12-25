@@ -10,7 +10,7 @@ import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-or
 import type { DbExecutor } from "../db/client.js";
 import { areas, genres, shopGenres, shops } from "../db/schema.js";
 import { firstImageByShop, type ImageUrls } from "../images/shop-images.js";
-import { MASTER_TABLES, type MasterKind, publishedShopCountSql } from "../masters/master-counts.js";
+import { MASTER_TABLES, type MasterKind, publishedGenreCountInAreaSql, publishedShopCountSql } from "../masters/master-counts.js";
 
 export type PublicMaster = { slug: string; name: string; /** 公開中の店舗の数 */ shopCount: number };
 
@@ -45,6 +45,21 @@ async function listPublicMasterItems(db: DbExecutor, kind: MasterKind): Promise<
 
 export async function listPublicMasters(db: DbExecutor): Promise<{ areas: PublicMaster[]; genres: PublicMaster[] }> {
   return { areas: await listPublicMasterItems(db, "areas"), genres: await listPublicMasterItems(db, "genres") };
+}
+
+/**
+ * 指定のエリアで選べるジャンル（並び順）。出すジャンルは /masters と同じで、数はそのエリアの公開中の店舗だけを数える。
+ * @returns 公開サイトに出ないエリア（存在しない・非表示で公開中の店舗もない）なら null
+ */
+export async function listPublicGenresInArea(db: DbExecutor, areaSlug: string): Promise<PublicMaster[] | null> {
+  const areaList = await listPublicMasterItems(db, "areas");
+  if (!areaList.some((a) => a.slug === areaSlug)) return null;
+  const table = MASTER_TABLES.genres;
+  return db
+    .select({ slug: table.slug, name: table.name, shopCount: publishedGenreCountInAreaSql(areaSlug) })
+    .from(table)
+    .where(or(eq(table.isActive, true), sql`${publishedShopCountSql("genres")} > 0`))
+    .orderBy(asc(table.sortOrder), asc(table.id));
 }
 
 /** LIKE の特殊文字（\\・%・_）をエスケープする（「100%」で全件に当たらないように） */
