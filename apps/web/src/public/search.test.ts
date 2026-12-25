@@ -43,7 +43,7 @@ describe("検索条件の表示", () => {
         visited: true,
         q: "餃子",
       }),
-    ).toBe("東口・居酒屋 / スナック・カウンター・カラオケ DAM・訪問済み・「餃子」");
+    ).toBe("東口・居酒屋 / スナック・カウンター・カラオケ DAM・管理人訪問済・「餃子」");
     expect(describeSearch(masters, { ...EMPTY_PUBLIC_SEARCH, karaoke: true })).toBe("カラオケあり");
   });
 
