@@ -23,12 +23,11 @@ const mastersQueryKey = queryKeys.masters;
 const shopQueryKey = queryKeys.shop;
 const shopsQueryKey = queryKeys.shops;
 
-/** 画面に入力欄がない項目（#8 で入力欄を作る）。これらのエラーは上部の帯にまとめて出す */
-const FIELDS_WITHOUT_INPUT: readonly string[] = ["googlePlaceId"];
+/** 画面に入力欄がない項目。これらのエラーは上部の帯にまとめて出す */
+const FIELDS_WITHOUT_INPUT: readonly string[] = [];
 /** 入力欄がある項目。共有スキーマの項目名から作るので、項目を足しても直し忘れない */
 const FIELDS_WITH_INPUT = SHOP_INPUT_KEYS.filter((key) => !FIELDS_WITHOUT_INPUT.includes(key));
 const OTHER_FIELD_LABELS: Record<string, string> = {
-  googlePlaceId: "Google の場所",
   expectedUpdatedAt: "更新日時",
 };
 const LEAVE_CONFIRM = "保存していない変更があります。このページを離れますか？";
@@ -298,7 +297,7 @@ function ShopEditor({ shop, masters, notice = null, onNotice, onDiscardDraft }: 
       {/* 写真は店舗の保存とは別にすぐ反映する。新規登録では店舗を保存してから追加する */}
       {shop ? <ShopImages shop={shop} /> : <ShopImagesPlaceholder />}
 
-      <ShopForm form={form} onChange={setForm} errors={errors} masters={masters} disabled={busy} />
+      <ShopForm form={form} onChange={setForm} errors={errors} masters={masters} disabled={busy} shopId={shop?.id ?? null} />
 
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3">
