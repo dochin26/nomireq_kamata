@@ -155,3 +155,31 @@ export async function deleteShopImage(shopId: number, imageId: number): Promise<
   if (!res.ok) throw await errorFrom(res);
   return (await res.json()).images;
 }
+
+// ---------------------------------------------------------------------------
+// 住所の補完（Google は API サーバーから呼ぶ。キーはブラウザに出さない）
+// ---------------------------------------------------------------------------
+
+export type PlaceSuggestion = InferResponseType<typeof admin.places.autocomplete.$get, 200>["suggestions"][number];
+export type PlaceDetail = InferResponseType<typeof admin.places.details.$get, 200>["place"];
+export type GeoPoint = InferResponseType<typeof admin.geocode.$get, 200>["location"];
+
+/** 店名などから場所の候補を出す。session は候補の表示から詳細の取得までを 1 回の検索にまとめる印 */
+export async function searchPlaces(q: string, session: string, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
+  const res = await admin.places.autocomplete.$get({ query: { q, session } }, { init: { signal } });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).suggestions;
+}
+
+export async function fetchPlace(id: string, session: string): Promise<PlaceDetail> {
+  const res = await admin.places.details.$get({ query: { id, session } });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).place;
+}
+
+/** 住所から緯度経度を求める */
+export async function geocodeAddress(address: string): Promise<GeoPoint> {
+  const res = await admin.geocode.$get({ query: { address } });
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()).location;
+}

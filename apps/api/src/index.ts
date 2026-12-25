@@ -7,6 +7,7 @@ import { createAccessVerifier } from "./auth/cf-access.js";
 import { createDb } from "./db/client.js";
 import { loadEnv, s3Configured } from "./env.js";
 import { renderPublicHtml } from "./public/ogp.js";
+import { createGooglePlacesClient } from "./places/google-places.js";
 import { createS3Storage } from "./storage/object-storage.js";
 
 const env = loadEnv();
@@ -33,7 +34,11 @@ if (storage && env.NODE_ENV === "development") {
 }
 if (!storage) console.warn("画像の保存先（S3_*）が設定されていないため、画像のアップロードは使えません");
 
-const app = createApp({ db, env, verifyAccess, storage });
+// 管理画面の住所の補完（未設定なら候補の表示と住所からの位置の取得は 503）
+const places = env.GOOGLE_MAPS_SERVER_KEY ? createGooglePlacesClient(env.GOOGLE_MAPS_SERVER_KEY) : null;
+if (!places) console.warn("Google の API キー（GOOGLE_MAPS_SERVER_KEY）が設定されていないため、住所の補完は使えません");
+
+const app = createApp({ db, env, verifyAccess, storage, places });
 
 // 本番はビルド済み SPA を Host ごとに出し分ける（開発時は Vite が配信する）
 // 公開用と管理用はビルドを分けており、管理用の JS（/admin-assets/*）は管理用ホストからだけ配信する。

@@ -10,8 +10,11 @@ import {
   SHOP_LIMITS,
   todayInTokyo,
 } from "@kamata/shared";
-import type { ChangeEvent } from "react";
-import type { Masters } from "./api";
+import { type ChangeEvent, useState } from "react";
+import { ApiError, geocodeAddress, type Masters } from "./api";
+import { geolocationErrorMessage, roundCoordinate } from "./location";
+import { LocationMap } from "./LocationMap";
+import { PlaceSuggest } from "./PlaceSuggest";
 import {
   moveMenu,
   newMenuRow,
@@ -27,6 +30,8 @@ import { buttonClass, errorsFor, Field, FieldErrorText, inputClass, Section } fr
 const PUBLISH_REQUIRED = "公開時に必須";
 
 type Props = {
+  /** 編集中の店舗の ID（新規登録では null） */
+  shopId: number | null;
   form: ShopFormState;
   onChange: (update: (form: ShopFormState) => ShopFormState) => void;
   errors: FieldErrors;
@@ -35,7 +40,45 @@ type Props = {
 };
 
 /** 店舗の入力欄（値の保持・送信は呼び出し側） */
-export function ShopForm({ form, onChange, errors, masters, disabled }: Props) {
+export function ShopForm({ form, onChange, errors, masters, disabled, shopId }: Props) {
+  // 店名を打っている間だけ Google の候補を出す（開いた直後の店名では問い合わせない）
+  const [suggesting, setSuggesting] = useState(false);
+  const [locating, setLocating] = useState<"address" | "current" | null>(null);
+  const [locationMessage, setLocationMessage] = useState<string | null>(null);
+  const setPosition = (p: { latitude: number; longitude: number }) => onChange((f) => ({ ...f, latitude: p.latitude, longitude: p.longitude }));
+
+  async function locateFromAddress() {
+    setLocating("address");
+    setLocationMessage(null);
+    try {
+      setPosition(await geocodeAddress(form.address));
+    } catch (e) {
+      setLocationMessage(e instanceof ApiError ? e.message : "住所から位置を求められませんでした");
+    } finally {
+      setLocating(null);
+    }
+  }
+
+  function locateFromCurrentPosition() {
+    if (!("geolocation" in navigator)) {
+      setLocationMessage("このブラウザでは現在地を使えません");
+      return;
+    }
+    setLocating("current");
+    setLocationMessage(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setPosition({ latitude: roundCoordinate(p.coords.latitude), longitude: roundCoordinate(p.coords.longitude) });
+        setLocating(null);
+      },
+      (e) => {
+        setLocationMessage(geolocationErrorMessage(e));
+        setLocating(null);
+      },
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  }
+
   const set =
     <K extends keyof ShopFormState>(key: K) =>
     (value: ShopFormState[K]) =>
@@ -51,7 +94,38 @@ export function ShopForm({ form, onChange, errors, masters, disabled }: Props) {
     <fieldset disabled={disabled} className="space-y-5">
       <Section title="基本情報">
         <Field label="店名" htmlFor="name" badge="必須" errors={errorsFor(errors, "name")}>
-          <input id="name" className={inputClass} value={form.name} onChange={text("name")} maxLength={SHOP_LIMITS.name} aria-invalid={invalid("name")} />
+          <input
+            id="name"
+            className={inputClass}
+            value={form.name}
+            onChange={(e) => {
+              text("name")(e);
+              setSuggesting(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSuggesting(false);
+            }}
+            maxLength={SHOP_LIMITS.name}
+            aria-invalid={invalid("name")}
+            autoComplete="off"
+          />
+          <PlaceSuggest
+            query={form.name}
+            active={suggesting && !disabled}
+            currentShopId={shopId}
+            onClose={() => setSuggesting(false)}
+            onSelect={(place) => {
+              setSuggesting(false);
+              setLocationMessage(null);
+              onChange((f) => ({
+                ...f,
+                address: place.address,
+                latitude: place.latitude,
+                longitude: place.longitude,
+                googlePlaceId: place.placeId,
+              }));
+            }}
+          />
         </Field>
 
         <Field
@@ -134,9 +208,36 @@ export function ShopForm({ form, onChange, errors, masters, disabled }: Props) {
             />
           </Field>
         </div>
-        <p className="text-xs text-stone-500">
-          Google マップで店舗の場所を右クリックすると、緯度・経度（例: 35.5626, 139.7161）が表示されます。
-        </p>
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={buttonClass.small}
+              onClick={locateFromAddress}
+              disabled={locating !== null || form.address.trim() === ""}
+            >
+              {locating === "address" ? "求めています…" : "住所から求める"}
+            </button>
+            <button type="button" className={buttonClass.small} onClick={locateFromCurrentPosition} disabled={locating !== null}>
+              {locating === "current" ? "取得しています…" : "現在地を使う"}
+            </button>
+          </div>
+          {locationMessage && <p className="text-xs text-amber-700">{locationMessage}</p>}
+          <LocationMap latitude={form.latitude} longitude={form.longitude} onPick={setPosition} disabled={disabled} />
+          <p className="text-xs text-stone-500">地図をタップするか、ピンを動かすと緯度・経度が入ります。入力欄で直接直すこともできます。</p>
+        </div>
+        <Field label="Google の場所" errors={errorsFor(errors, "googlePlaceId")}>
+          {form.googlePlaceId ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-stone-700">連携済み（店名の候補から選んだ場所）</span>
+              <button type="button" className={buttonClass.small} onClick={() => set("googlePlaceId")(null)}>
+                連携を外す
+              </button>
+            </div>
+          ) : (
+            <p className="text-sm text-stone-500">未連携（店名を入力して Google の候補から選ぶと連携します）</p>
+          )}
+        </Field>
       </Section>
 
       <Section title="店内・設備">

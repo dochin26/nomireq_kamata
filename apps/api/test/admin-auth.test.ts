@@ -197,6 +197,16 @@ describe("本番設定", () => {
     expect(res.status).toBe(403);
   });
 
+  it("CSP: 管理用ホストは地図の画像（OpenStreetMap）だけ、公開ホストは地図の iframe（Google）だけを足す", async () => {
+    const admin = (await app.request("https://kamata-admin.example.com/api/admin/me", { headers: adminHeaders })).headers.get("content-security-policy")!;
+    const pub = (await app.request("https://kamata.example.com/api/health", { headers: { host: "kamata.example.com" } })).headers.get("content-security-policy")!;
+    expect(admin).toContain("img-src 'self' data: https://tile.openstreetmap.org");
+    expect(admin).toContain("frame-src 'none'");
+    expect(admin).toContain("script-src 'self'");
+    expect(pub).toContain("img-src 'self' data:;");
+    expect(pub).toContain("frame-src https://www.google.com");
+  });
+
   it("公開ホストからの管理 API は 404", async () => {
     const res = await app.request("https://kamata.example.com/api/admin/me", {
       headers: { host: "kamata.example.com" },

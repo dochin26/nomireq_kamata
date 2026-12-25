@@ -8,6 +8,7 @@
 pnpm install
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env   # 店舗詳細の地図を出すときだけ、Maps Embed API のキーを入れる（なくてもリンクだけで動く）
+# 管理画面の住所の補完を使うときは、apps/api/.env の GOOGLE_MAPS_SERVER_KEY にキーを入れる（なくても手入力・現在地・地図で動く）
 pnpm db:up          # PostgreSQL 19（127.0.0.1:5433、テスト用 DB kamata_test も作成）と、店舗画像の保存先（S3 互換、127.0.0.1:8333）
 pnpm db:migrate
 pnpm db:seed        # エリア・ジャンルの初期データ（重複はしないが、削除したものは戻るので本番では初回のみ）
