@@ -100,7 +100,7 @@ export function SearchForm({ masters, initial }: { masters: PublicMasters | unde
       </ChipGroup>
 
       <ChipGroup legend="そのほか" hint="管理人が行ったことのあるお店">
-        <Chip label="✓ 訪問済みのお店だけ" checked={search.visited} onChange={() => update({ visited: !search.visited })} />
+        <Chip label="✓ 管理人訪問済のお店だけ" checked={search.visited} onChange={() => update({ visited: !search.visited })} />
       </ChipGroup>
 
       <div className="flex flex-wrap items-center gap-3 pt-1">

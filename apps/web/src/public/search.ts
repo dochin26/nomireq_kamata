@@ -16,7 +16,7 @@ export function resolveSearch(masters: PublicMasters | undefined, search: Public
   };
 }
 
-/** 検索条件を「東口・居酒屋 / スナック・カウンター・カラオケ DAM・訪問済み・「餃子」」のような 1 行にする（なければ null） */
+/** 検索条件を「東口・居酒屋 / スナック・カウンター・カラオケ DAM・管理人訪問済・「餃子」」のような 1 行にする（なければ null） */
 export function describeSearch(masters: PublicMasters | undefined, search: PublicSearch): string | null {
   const nameOf = (list: { slug: string; name: string }[] | undefined, slug: string) => list?.find((m) => m.slug === slug)?.name ?? slug;
   const parts = [
@@ -25,7 +25,7 @@ export function describeSearch(masters: PublicMasters | undefined, search: Publi
     search.seats.length > 0 && search.seats.map((s) => SEAT_TYPE_LABELS[s]).join(" / "),
     search.karaoke &&
       (search.models.length > 0 ? `カラオケ ${search.models.map((m) => KARAOKE_MODEL_LABELS[m]).join(" / ")}` : "カラオケあり"),
-    search.visited && "訪問済み",
+    search.visited && "管理人訪問済",
     search.q && `「${search.q}」`,
   ].filter((p): p is string => Boolean(p));
   return parts.length > 0 ? parts.join("・") : null;
