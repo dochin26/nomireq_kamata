@@ -458,3 +458,121 @@ export const shopImageOrderSchema = z.object({
     .max(IMAGE_LIMITS.perShop)
     .refine((ids) => new Set(ids).size === ids.length, "同じ ID が含まれています"),
 });
+
+// ---------------------------------------------------------------------------
+// 公開サイトの店舗検索（URL のクエリ ⇔ 検索条件）
+// ---------------------------------------------------------------------------
+
+/**
+ * URL のクエリの形（公開サイトの /shops と、API の GET /api/public/shops で同じ形を使う）:
+ *   area=<slug>  genre=<slug>,<slug>  seat=counter,table  karaoke=1  model=dam,joysound  q=<キーワード>  page=<n>
+ * 複数選べる条件はカンマ区切り。既定値（すべて・指定なし・1 ページ目）はクエリに入れない。
+ */
+export const PUBLIC_SEARCH_LIMITS = {
+  /** 1 ページの件数 */
+  perPage: 12,
+  /** ページ番号の上限（大きすぎる OFFSET を DB に投げない） */
+  maxPage: 100,
+  /** キーワードの文字数 */
+  keyword: 100,
+  /** ジャンルを同時に選べる数 */
+  genres: 20,
+} as const;
+
+/** 絞り込みに使えるカラオケの機種（機種不明の店舗は、どの機種で絞り込んでも含める。docs/spec.md） */
+export const KARAOKE_SEARCH_MODELS = ["dam", "joysound", "other"] as const;
+export type KaraokeSearchModel = (typeof KARAOKE_SEARCH_MODELS)[number];
+
+export type PublicSearch = {
+  /** エリアの slug（なし = すべて） */
+  area: string | null;
+  /** ジャンルの slug（どれかに当てはまれば OK） */
+  genres: string[];
+  /** 席タイプ（どれかに当てはまれば OK） */
+  seats: SeatType[];
+  /** カラオケありだけ。機種を選んだときも true になる */
+  karaoke: boolean;
+  /** カラオケの機種（どれかに当てはまれば OK） */
+  models: KaraokeSearchModel[];
+  /** キーワード（前後の空白は除く） */
+  q: string;
+  page: number;
+};
+
+export const EMPTY_PUBLIC_SEARCH: PublicSearch = { area: null, genres: [], seats: [], karaoke: false, models: [], q: "", page: 1 };
+
+/** カンマ区切りの値を、空を除き重複をなくした配列にする */
+function splitList(value: string | null | undefined): string[] {
+  return [...new Set((value ?? "").split(",").map((v) => v.trim()).filter(Boolean))];
+}
+
+function listParam<T extends z.ZodType<string, string>>(item: T, max: number) {
+  return z
+    .string()
+    .optional()
+    .transform(splitList)
+    .pipe(z.array(item).max(max));
+}
+
+/**
+ * API で受け付けるクエリ（不正な値は 400 にする）。
+ * 画面側は共有された URL をそのまま開くので、こちらではなく寛容な parsePublicSearch を使う。
+ */
+export const publicSearchQuerySchema = z
+  .object({
+    area: z.string().trim().min(1).max(MASTER_LIMITS.slug).optional(),
+    genre: listParam(z.string().max(MASTER_LIMITS.slug), PUBLIC_SEARCH_LIMITS.genres),
+    seat: listParam(z.enum(SEAT_TYPES), SEAT_TYPES.length),
+    karaoke: z.enum(["1"]).optional(),
+    model: listParam(z.enum(KARAOKE_SEARCH_MODELS), KARAOKE_SEARCH_MODELS.length),
+    q: z.string().max(PUBLIC_SEARCH_LIMITS.keyword).optional(),
+    page: z.coerce.number().int().min(1).max(PUBLIC_SEARCH_LIMITS.maxPage).default(1),
+  })
+  .transform(
+    (v): PublicSearch => ({
+      area: v.area ?? null,
+      genres: v.genre,
+      seats: v.seat,
+      karaoke: v.karaoke === "1" || v.model.length > 0,
+      models: v.model,
+      q: v.q?.trim() ?? "",
+      page: v.page,
+    }),
+  );
+
+const isSeatType = (v: string): v is SeatType => (SEAT_TYPES as readonly string[]).includes(v);
+const isSearchModel = (v: string): v is KaraokeSearchModel => (KARAOKE_SEARCH_MODELS as readonly string[]).includes(v);
+
+/**
+ * 画面の URL のクエリを検索条件にする。共有された URL や古いリンクでも開けるよう、
+ * 知らない値は捨てて残りで検索する（エラーにはしない）。
+ */
+export function parsePublicSearch(params: { get(key: string): string | null }): PublicSearch {
+  const models = splitList(params.get("model")).filter(isSearchModel);
+  const page = Number(params.get("page") ?? "1");
+  return {
+    area: params.get("area")?.trim().slice(0, MASTER_LIMITS.slug) || null,
+    genres: splitList(params.get("genre"))
+      .filter((v) => v.length <= MASTER_LIMITS.slug)
+      .slice(0, PUBLIC_SEARCH_LIMITS.genres),
+    seats: splitList(params.get("seat")).filter(isSeatType),
+    karaoke: params.get("karaoke") === "1" || models.length > 0,
+    models,
+    q: (params.get("q") ?? "").trim().slice(0, PUBLIC_SEARCH_LIMITS.keyword),
+    page: Number.isInteger(page) && page >= 1 && page <= PUBLIC_SEARCH_LIMITS.maxPage ? page : 1,
+  };
+}
+
+/** 検索条件を URL のクエリにする（既定値は入れない。同じ条件なら同じ URL になるよう並び順もそろえる） */
+export function toPublicSearchParams(search: PublicSearch): URLSearchParams {
+  const params = new URLSearchParams();
+  if (search.area) params.set("area", search.area);
+  if (search.genres.length > 0) params.set("genre", [...new Set(search.genres)].join(","));
+  if (search.seats.length > 0) params.set("seat", SEAT_TYPES.filter((s) => search.seats.includes(s)).join(","));
+  if (search.karaoke || search.models.length > 0) params.set("karaoke", "1");
+  if (search.models.length > 0) params.set("model", KARAOKE_SEARCH_MODELS.filter((m) => search.models.includes(m)).join(","));
+  const q = search.q.trim();
+  if (q) params.set("q", q);
+  if (search.page > 1) params.set("page", String(search.page));
+  return params;
+}

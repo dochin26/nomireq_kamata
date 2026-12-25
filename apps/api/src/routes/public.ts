@@ -1,7 +1,8 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { PUBLIC_SEARCH_LIMITS, publicSearchQuerySchema } from "@kamata/shared";
 import { z } from "zod";
-import { listLatestPublicShops, listPublicMasters } from "../public/public-shops.js";
+import { listLatestPublicShops, listPublicMasters, searchPublicShops } from "../public/public-shops.js";
 import type { Db } from "../db/client.js";
 
 export const LATEST_SHOPS_LIMIT = { default: 6, max: 24 } as const;
@@ -17,6 +18,10 @@ const latestQuery = zValidator(
   },
 );
 
+const searchQuery = zValidator("query", publicSearchQuerySchema, (result, c) => {
+  if (!result.success) return c.json({ error: "検索条件が正しくありません" }, 400);
+});
+
 /** 公開用 API のキャッシュ（店舗を更新してから公開サイトに反映されるまで最大 1 分。DB への問い合わせを減らす） */
 export const PUBLIC_CACHE_CONTROL = "public, max-age=60";
 
@@ -31,5 +36,9 @@ export function createPublicRoutes(db: Db) {
     .get("/shops/latest", latestQuery, async (c) => {
       const { limit, area } = c.req.valid("query");
       return c.json({ shops: await listLatestPublicShops(db, { limit, areaSlug: area }) }, 200);
-    });
+    })
+    // 店舗の検索（条件は URL のクエリ。形は @kamata/shared の toPublicSearchParams）
+    .get("/shops", searchQuery, async (c) =>
+      c.json(await searchPublicShops(db, c.req.valid("query"), PUBLIC_SEARCH_LIMITS.perPage), 200),
+    );
 }

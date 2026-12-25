@@ -1,7 +1,9 @@
+import { EMPTY_PUBLIC_SEARCH, toPublicSearchParams } from "@kamata/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { fetchLatestShops, fetchPublicMasters } from "./api";
 import { resolveArea } from "./area";
+import { SearchForm } from "./SearchForm";
 import { ShopCard } from "./ShopCard";
 
 export const LATEST_LIMIT = 12;
@@ -22,6 +24,9 @@ export function TopPage() {
     enabled: !masters.isPending,
   });
 
+  const allShopsQuery = toPublicSearchParams({ ...EMPTY_PUBLIC_SEARCH, area: area ?? null }).toString();
+  const allShopsUrl = allShopsQuery ? `/shops?${allShopsQuery}` : "/shops";
+
   return (
     <div className="space-y-8">
       <section className="space-y-2 pt-2">
@@ -29,7 +34,7 @@ export function TopPage() {
           蒲田で、どこ行こか。
         </h1>
         <p className="text-sm leading-relaxed text-stone-600">
-          蒲田のおすすめの飲食店を紹介しています。エリアから探せます。
+          蒲田のおすすめの飲食店を紹介しています。エリアや条件から探せます。
         </p>
       </section>
 
@@ -53,6 +58,15 @@ export function TopPage() {
         </nav>
       </section>
 
+      {/* 条件の多いフォームなので、開いたときだけ出して新着を先に見せる */}
+      <details className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200">
+        <summary className="cursor-pointer select-none font-bold text-stone-800">ジャンル・席・カラオケ・キーワードで探す</summary>
+        <div className="pt-4">
+          {/* エリアを選んでいれば、フォームのエリアにも入れておく */}
+          <SearchForm key={`${area ?? ""}:${masters.isSuccess}`} masters={masters.data} initial={{ ...EMPTY_PUBLIC_SEARCH, area: area ?? null }} />
+        </div>
+      </details>
+
       <section className="space-y-3" aria-labelledby="latest-heading">
         <h2 id="latest-heading" className="text-base font-bold text-stone-800">
           {selectedArea ? `${selectedArea.name}の新着` : "新着のお店"}
@@ -71,6 +85,13 @@ export function TopPage() {
               <ShopCard key={shop.id} shop={shop} />
             ))}
           </div>
+        )}
+        {latest.data && latest.data.length > 0 && (
+          <p className="pt-1 text-center">
+            <Link to={allShopsUrl} className="inline-block rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm text-stone-700 hover:bg-stone-50">
+              {selectedArea ? `${selectedArea.name}のお店をすべて見る` : "すべてのお店を見る"}
+            </Link>
+          </p>
         )}
       </section>
     </div>

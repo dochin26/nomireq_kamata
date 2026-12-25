@@ -5,8 +5,8 @@
  * - エリア・ジャンルは「表示中」か「公開中の店舗が使っている」ものを返す
  *   （非表示は管理画面の選択肢だけに効き、公開中の店舗が使っている間は公開サイトに出す。docs/spec.md）
  */
-import type { BudgetRange, KaraokeModel, SeatType } from "@kamata/shared";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { toSearchTerms, type BudgetRange, type KaraokeModel, type PublicSearch, type SeatType } from "@kamata/shared";
+import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
 import { areas, genres, shopGenres, shops } from "../db/schema.js";
 import { firstImageByShop, type ImageUrls } from "../images/shop-images.js";
@@ -47,64 +47,129 @@ export async function listPublicMasters(db: DbExecutor): Promise<{ areas: Public
   return { areas: await listPublicMasterItems(db, "areas"), genres: await listPublicMasterItems(db, "genres") };
 }
 
-/** 新着の公開店舗（初公開日時の新しい順）。areaSlug を指定するとそのエリアだけ */
-export async function listLatestPublicShops(
+/** LIKE の特殊文字（\\・%・_）をエスケープする（「100%」で全件に当たらないように） */
+function escapeLike(term: string): string {
+  return term.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+type ShopFilters = Omit<PublicSearch, "page">;
+
+/**
+ * 公開中の店舗の絞り込み条件。異なる条件どうしは AND、同じ条件の中は OR（docs/spec.md の検索仕様）
+ */
+function publicShopWhere(filters: Partial<ShopFilters>): SQL {
+  const conditions: (SQL | undefined)[] = [eq(shops.status, "published")];
+  if (filters.area) conditions.push(eq(areas.slug, filters.area));
+  if (filters.genres?.length) {
+    conditions.push(sql`exists (
+      select 1 from ${shopGenres} inner join ${genres} on ${genres.id} = ${shopGenres.genreId}
+      where ${shopGenres.shopId} = ${shops.id} and ${inArray(genres.slug, filters.genres)}
+    )`);
+  }
+  if (filters.seats?.length) {
+    conditions.push(sql`${shops.seatTypes} && ${sql.param(filters.seats)}::text[]`);
+  }
+  if (filters.karaoke || filters.models?.length) conditions.push(eq(shops.hasKaraoke, true));
+  if (filters.models?.length) {
+    // 機種不明の店舗は、どの機種で絞り込んでも含める（その機種が置いてある可能性があるため）
+    conditions.push(sql`${shops.karaokeModels} && ${sql.param([...filters.models, "unknown"])}::text[]`);
+  }
+  // search_text は保存時に normalizeForSearch で正規化してあるので、検索語も同じ関数で正規化して比べる。
+  // 空白で区切った語は、すべてを含む店舗だけ（AND）
+  for (const term of toSearchTerms(filters.q ?? "")) {
+    conditions.push(like(shops.searchText, `%${escapeLike(term)}%`));
+  }
+  return and(...conditions)!;
+}
+
+const summaryColumns = {
+  id: shops.id,
+  name: shops.name,
+  introduction: shops.introduction,
+  areaSlug: areas.slug,
+  areaName: areas.name,
+  seatTypes: shops.seatTypes,
+  hasKaraoke: shops.hasKaraoke,
+  karaokeModels: shops.karaokeModels,
+  budgetLunch: shops.budgetLunch,
+  budgetDinner: shops.budgetDinner,
+  visitedOn: shops.visitedOn, // visited の判定だけに使い、日付は返さない
+  firstPublishedAt: shops.firstPublishedAt,
+};
+
+/** 公開中の店舗を、初公開日時の新しい順に取る（filters で絞り込む） */
+async function selectPublicShops(
   db: DbExecutor,
-  opts: { limit: number; areaSlug?: string },
+  filters: Partial<ShopFilters>,
+  page: { limit: number; offset: number },
 ): Promise<PublicShopSummary[]> {
   const rows = await db
-    .select({
-      id: shops.id,
-      name: shops.name,
-      introduction: shops.introduction,
-      areaSlug: areas.slug,
-      areaName: areas.name,
-      seatTypes: shops.seatTypes,
-      hasKaraoke: shops.hasKaraoke,
-      karaokeModels: shops.karaokeModels,
-      budgetLunch: shops.budgetLunch,
-      budgetDinner: shops.budgetDinner,
-      visitedOn: shops.visitedOn, // visited の判定だけに使い、日付は返さない
-      firstPublishedAt: shops.firstPublishedAt,
-    })
+    .select(summaryColumns)
     .from(shops)
     // 公開中の店舗はエリアが必須（CHECK 制約）なので inner join で落ちる店舗はない
     .innerJoin(areas, eq(areas.id, shops.areaId))
-    .where(and(eq(shops.status, "published"), opts.areaSlug ? eq(areas.slug, opts.areaSlug) : undefined))
+    .where(publicShopWhere(filters))
     .orderBy(desc(shops.firstPublishedAt), desc(shops.id))
-    .limit(opts.limit);
+    .limit(page.limit)
+    .offset(page.offset);
   if (rows.length === 0) return [];
 
+  const ids = rows.map((r) => r.id);
   const genreRows = await db
     .select({ shopId: shopGenres.shopId, slug: genres.slug, name: genres.name })
     .from(shopGenres)
     .innerJoin(genres, eq(genres.id, shopGenres.genreId))
-    .where(inArray(shopGenres.shopId, rows.map((r) => r.id)))
+    .where(inArray(shopGenres.shopId, ids))
     .orderBy(asc(genres.sortOrder), asc(genres.id));
   const genresByShop = new Map<number, { slug: string; name: string }[]>();
   for (const { shopId, slug, name } of genreRows) {
     genresByShop.set(shopId, [...(genresByShop.get(shopId) ?? []), { slug, name }]);
   }
-
-  const firstImages = await firstImageByShop(db, rows.map((r) => r.id));
+  const firstImages = await firstImageByShop(db, ids);
 
   return rows.map((r) => {
     const image = firstImages.get(r.id);
     return {
-    id: r.id,
-    name: r.name,
-    // 公開中の店舗は紹介文・カラオケの有無・初公開日時が必須（CHECK 制約）
-    introduction: r.introduction!,
-    area: { slug: r.areaSlug, name: r.areaName },
-    genres: genresByShop.get(r.id) ?? [],
-    seatTypes: r.seatTypes,
-    hasKaraoke: r.hasKaraoke!,
-    karaokeModels: r.karaokeModels,
-    budgetLunch: r.budgetLunch,
-    budgetDinner: r.budgetDinner,
-    visited: r.visitedOn !== null,
-    image: image ? { small: image.small, large: image.large } : null,
-    firstPublishedAt: r.firstPublishedAt!.toISOString(),
+      id: r.id,
+      name: r.name,
+      // 公開中の店舗は紹介文・カラオケの有無・初公開日時が必須（CHECK 制約）
+      introduction: r.introduction!,
+      area: { slug: r.areaSlug, name: r.areaName },
+      genres: genresByShop.get(r.id) ?? [],
+      seatTypes: r.seatTypes,
+      hasKaraoke: r.hasKaraoke!,
+      karaokeModels: r.karaokeModels,
+      budgetLunch: r.budgetLunch,
+      budgetDinner: r.budgetDinner,
+      visited: r.visitedOn !== null,
+      image: image ? { small: image.small, large: image.large } : null,
+      firstPublishedAt: r.firstPublishedAt!.toISOString(),
     };
   });
+}
+
+/** 新着の公開店舗（初公開日時の新しい順）。areaSlug を指定するとそのエリアだけ */
+export async function listLatestPublicShops(
+  db: DbExecutor,
+  opts: { limit: number; areaSlug?: string },
+): Promise<PublicShopSummary[]> {
+  return selectPublicShops(db, { area: opts.areaSlug ?? null }, { limit: opts.limit, offset: 0 });
+}
+
+/** 公開中の店舗の検索（初公開日時の新しい順。ページ送り付き） */
+export async function searchPublicShops(
+  db: DbExecutor,
+  search: PublicSearch,
+  perPage: number,
+): Promise<{ shops: PublicShopSummary[]; total: number; page: number; perPage: number }> {
+  const { page, ...filters } = search;
+  const [{ total }] = (await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(shops)
+    .innerJoin(areas, eq(areas.id, shops.areaId))
+    .where(publicShopWhere(filters))) as [{ total: number }];
+  // 件数より後ろのページは、DB に問い合わせずに空を返す
+  const offset = (page - 1) * perPage;
+  const list = offset < total ? await selectPublicShops(db, filters, { limit: perPage, offset }) : [];
+  return { shops: list, total, page, perPage };
 }
