@@ -99,9 +99,9 @@ describe("新着の店舗（/shops/latest）", () => {
       budgetDinner: "2000_3000",
       visited: true,
       image: null,
-      firstPublishedAt: "2026-12-01T00:00:00.000Z",
     });
-    for (const key of ["searchText", "googlePlaceId", "updatedAt", "createdAt", "status", "visitedOn"]) {
+    // 初公開日時も返さない（訪問したその日に公開すると、時刻から訪問日時が分かってしまう）
+    for (const key of ["searchText", "googlePlaceId", "updatedAt", "createdAt", "status", "visitedOn", "firstPublishedAt"]) {
       expect(shop, key).not.toHaveProperty(key);
     }
   });
@@ -320,7 +320,6 @@ describe("店舗の詳細（/shops/:id）", () => {
       budgetLunch: null,
       budgetDinner: "2000_3000",
       visited: true,
-      firstPublishedAt: "2026-12-01T00:00:00.000Z",
       address: "東京都大田区蒲田5丁目",
       googlePlaceId: "place-蒲田酒場", // 地図で Google の店舗情報を出すため、詳細でだけ返す
       latitude: 35.56,

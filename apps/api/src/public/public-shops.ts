@@ -1,7 +1,8 @@
 /**
  * 公開サイト向けの読み取り（ログイン不要）。
  * - 公開中（status = published）の店舗だけを返す。下書きは返さない
- * - 管理用の項目（search_text・更新日時など）は返さない。google_place_id は店舗詳細でだけ返す（地図で Google の店舗情報を出すため。Google の公開情報の ID）
+ * - 管理用の項目（search_text・更新日時など）は返さない。初公開日時も返さない（訪問したその日に公開すると、
+ *   時刻から訪問日時が分かってしまうため。新着の並び替えはサーバー側で行う）。google_place_id は店舗詳細でだけ返す（地図で Google の店舗情報を出すため。Google の公開情報の ID）
  * - エリア・ジャンルは「表示中」か「公開中の店舗が使っている」ものを返す
  *   （非表示は管理画面の選択肢だけに効き、公開中の店舗が使っている間は公開サイトに出す。docs/spec.md）
  */
@@ -29,7 +30,6 @@ export type PublicShopSummary = {
   visited: boolean;
   /** 1 枚目の写真（なければ null） */
   image: ImageUrls | null;
-  firstPublishedAt: string;
 };
 
 /** 公開サイトに出すエリア・ジャンル（表示中か、公開中の店舗が使っているもの。並び順） */
@@ -111,7 +111,6 @@ const summaryColumns = {
   budgetLunch: shops.budgetLunch,
   budgetDinner: shops.budgetDinner,
   visitedOn: shops.visitedOn, // visited の判定だけに使い、日付は返さない
-  firstPublishedAt: shops.firstPublishedAt,
 };
 
 /** 公開中の店舗を、初公開日時の新しい順に取る（filters で絞り込む） */
@@ -149,7 +148,7 @@ async function selectPublicShops(
     return {
       id: r.id,
       name: r.name,
-      // 公開中の店舗は紹介文・カラオケの有無・初公開日時が必須（CHECK 制約）
+      // 公開中の店舗は紹介文・カラオケの有無が必須（CHECK 制約）
       introduction: r.introduction!,
       area: { slug: r.areaSlug, name: r.areaName },
       genres: genresByShop.get(r.id) ?? [],
@@ -160,7 +159,6 @@ async function selectPublicShops(
       budgetDinner: r.budgetDinner,
       visited: r.visitedOn !== null,
       image: image ? { small: image.small, large: image.large } : null,
-      firstPublishedAt: r.firstPublishedAt!.toISOString(),
     };
   });
 }
@@ -246,7 +244,7 @@ export async function getPublicShop(db: DbExecutor, id: number): Promise<PublicS
   return {
     id: row.id,
     name: row.name,
-    // 公開中の店舗は紹介文・住所・緯度経度・カラオケの有無・初公開日時が必須（CHECK 制約）
+    // 公開中の店舗は紹介文・住所・緯度経度・カラオケの有無が必須（CHECK 制約）
     introduction: row.introduction!,
     area: { slug: row.areaSlug, name: row.areaName },
     genres: genreRows,
@@ -256,7 +254,6 @@ export async function getPublicShop(db: DbExecutor, id: number): Promise<PublicS
     budgetLunch: row.budgetLunch,
     budgetDinner: row.budgetDinner,
     visited: row.visitedOn !== null,
-    firstPublishedAt: row.firstPublishedAt!.toISOString(),
     address: row.address!,
     googlePlaceId: row.googlePlaceId,
     latitude: row.latitude!,

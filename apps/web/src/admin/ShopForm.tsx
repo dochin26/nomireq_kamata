@@ -210,7 +210,7 @@ export function ShopForm({ form, onChange, errors, masters, disabled }: Props) {
         <Field
           label="訪問日"
           htmlFor="visitedOn"
-          hint="空欄は未訪問（公開サイトでは「気になる」と表示）。日付は公開サイトには出さず、訪問済みかどうかだけを出す"
+          hint="空欄は未訪問（公開サイトでは「気になる」と表示）。日付は公開サイトには出さず、訪問済みかどうかだけを出す。いつ行ったかが分からないよう、訪問してすぐではなく何日か置いてから入れる"
           errors={errorsFor(errors, "visitedOn")}
         >
           <div className="flex flex-wrap items-center gap-2">
