@@ -285,6 +285,7 @@ describe("店舗の詳細（/shops/:id）", () => {
         seatTypes: ["counter"],
         budgetDinner: "2000_3000",
         businessHours: "17:00〜24:00",
+        paymentMethods: ["paypay", "cash"],
         websiteUrl: "https://example.com/",
         instagramUrl: "https://www.instagram.com/kamata/",
         visitedOn: "2026-12-10",
@@ -326,6 +327,7 @@ describe("店舗の詳細（/shops/:id）", () => {
       longitude: 139.71,
       businessHours: "17:00〜24:00",
       regularHoliday: null,
+      paymentMethods: ["cash", "paypay"], // 並びは現金・クレジット・PayPay の順にそろえる
       links: { website: "https://example.com/", instagram: "https://www.instagram.com/kamata/", x: null, tabelog: null },
       images: [
         { small: `/img/${key(2)}-s.webp`, large: `/img/${key(2)}-l.webp` },

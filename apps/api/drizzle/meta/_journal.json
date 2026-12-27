@@ -29,6 +29,13 @@
       "when": 1798090496989,
       "tag": "0003_schema_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798346140123,
+      "tag": "0004_payment_methods",
+      "breakpoints": true
     }
   ]
 }

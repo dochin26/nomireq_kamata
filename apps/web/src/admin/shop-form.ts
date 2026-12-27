@@ -6,6 +6,7 @@ import {
   type BudgetRange,
   type FieldErrors,
   type KaraokeModel,
+  type PaymentMethod,
   type SeatType,
   type ShopInput,
   shopInputSchema,
@@ -35,6 +36,7 @@ export type ShopFormState = {
   areaId: number | null;
   genreIds: number[];
   seatTypes: SeatType[];
+  paymentMethods: PaymentMethod[];
   hasKaraoke: boolean | null;
   karaokeModels: KaraokeModel[];
   budgetLunch: BudgetRange | null;
@@ -68,6 +70,7 @@ export function emptyShopForm(): ShopFormState {
     areaId: null,
     genreIds: [],
     seatTypes: [],
+    paymentMethods: [],
     hasKaraoke: null,
     karaokeModels: [],
     budgetLunch: null,
@@ -96,6 +99,7 @@ export function formFromShop(shop: ShopDetail): ShopFormState {
     areaId: shop.areaId,
     genreIds: shop.genreIds,
     seatTypes: shop.seatTypes,
+    paymentMethods: shop.paymentMethods,
     hasKaraoke: shop.hasKaraoke,
     karaokeModels: shop.karaokeModels,
     budgetLunch: shop.budgetLunch,

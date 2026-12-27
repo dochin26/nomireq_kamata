@@ -99,6 +99,7 @@ export async function getAdminShop(db: DbExecutor, id: number): Promise<AdminSho
     seatTypes: shop.seatTypes,
     hasKaraoke: shop.hasKaraoke,
     karaokeModels: shop.karaokeModels,
+    paymentMethods: shop.paymentMethods,
     budgetLunch: shop.budgetLunch,
     budgetDinner: shop.budgetDinner,
     businessHours: shop.businessHours,

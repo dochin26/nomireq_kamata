@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetLabel, karaokeDetailLabel, karaokeLabel, priceLabel, seatLabel } from "./format";
+import { budgetLabel, karaokeDetailLabel, karaokeLabel, paymentLabel, priceLabel, seatLabel } from "./format";
 
 describe("公開サイトの表示", () => {
   it("カラオケは機種を並べ、機種不明はそのまま出す", () => {
@@ -29,5 +29,11 @@ describe("公開サイトの表示", () => {
     expect(priceLabel(1200)).toBe("1,200円");
     expect(priceLabel(0)).toBe("0円");
     expect(priceLabel(null)).toBeNull();
+  });
+
+  it("決済方法は「・」でつなぎ、なければ null", () => {
+    expect(paymentLabel({ paymentMethods: ["cash", "credit", "paypay"] })).toBe("現金・クレジット・PayPay");
+    expect(paymentLabel({ paymentMethods: ["paypay"] })).toBe("PayPay");
+    expect(paymentLabel({ paymentMethods: [] })).toBeNull();
   });
 });

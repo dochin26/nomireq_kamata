@@ -190,17 +190,26 @@ describe("登録", () => {
     expect((await res.json()).fieldErrors).toEqual({ googlePlaceId: ["この場所は別の店舗で登録済みです"] });
   });
 
-  it("カラオケの機種・席タイプの重複は除いて保存する", async () => {
+  it("カラオケの機種・席タイプ・決済方法の重複は除いて保存する", async () => {
     const res = await call("POST", "/shops", {
       name: "店",
       hasKaraoke: true,
       karaokeModels: ["dam", "dam", "joysound"],
       seatTypes: ["counter", "counter"],
+      paymentMethods: ["paypay", "cash", "paypay"],
     });
     expect(res.status).toBe(201);
     const { shop } = await res.json();
     expect(shop.karaokeModels).toEqual(["dam", "joysound"]);
     expect(shop.seatTypes).toEqual(["counter"]);
+    expect(shop.paymentMethods).toEqual(["paypay", "cash"]);
+  });
+
+  it("決済方法は省略すると空（未入力）、知らない値は項目ごとのエラー", async () => {
+    expect((await (await call("POST", "/shops", { name: "店" })).json()).shop.paymentMethods).toEqual([]);
+    const res = await call("POST", "/shops", { name: "店", paymentMethods: ["bitcoin"] });
+    expect(res.status).toBe(400);
+    expect(Object.keys((await res.json()).fieldErrors)).toContain("paymentMethods.0");
   });
 });
 

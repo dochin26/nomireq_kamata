@@ -2,6 +2,8 @@ import {
   BUDGET_RANGES,
   type BudgetRange,
   type KaraokeModel,
+  PAYMENT_METHODS,
+  type PaymentMethod,
   SEAT_TYPES,
   type SeatType,
   shopInputSchema,
@@ -232,6 +234,7 @@ describe("店舗", () => {
   describe("値の一覧（text + CHECK 制約）", () => {
     const invalid: { label: string; row: Partial<typeof shops.$inferInsert>; input: Record<string, unknown> }[] = [
       { label: "席タイプ", row: { seatTypes: ["sofa" as SeatType] }, input: { seatTypes: ["sofa"] } },
+      { label: "決済方法", row: { paymentMethods: ["bitcoin" as PaymentMethod] }, input: { paymentMethods: ["bitcoin"] } },
       { label: "予算帯（昼）", row: { budgetLunch: "free" as BudgetRange }, input: { budgetLunch: "free" } },
       { label: "予算帯（夜）", row: { budgetDinner: "free" as BudgetRange }, input: { budgetDinner: "free" } },
       {
@@ -255,12 +258,14 @@ describe("店舗", () => {
     it("定数にある値はすべて保存できる", async () => {
       const shop = await insertShop({
         seatTypes: [...SEAT_TYPES],
+        paymentMethods: [...PAYMENT_METHODS],
         budgetLunch: BUDGET_RANGES[0],
         budgetDinner: BUDGET_RANGES[BUDGET_RANGES.length - 1],
         hasKaraoke: true,
         karaokeModels: ["dam", "joysound", "other"],
       });
       expect(shop.seatTypes).toEqual([...SEAT_TYPES]);
+      expect(shop.paymentMethods).toEqual([...PAYMENT_METHODS]);
     });
   });
 

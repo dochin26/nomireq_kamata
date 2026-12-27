@@ -6,7 +6,7 @@
  * - エリア・ジャンルは「表示中」か「公開中の店舗が使っている」ものを返す
  *   （非表示は管理画面の選択肢だけに効き、公開中の店舗が使っている間は公開サイトに出す。docs/spec.md）
  */
-import { toSearchTerms, type BudgetRange, type KaraokeModel, type PublicSearch, type SeatType } from "@kamata/shared";
+import { PAYMENT_METHODS, toSearchTerms, type BudgetRange, type KaraokeModel, type PaymentMethod, type PublicSearch, type SeatType } from "@kamata/shared";
 import { and, asc, desc, eq, inArray, isNotNull, like, or, sql, type SQL } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
 import { areas, genres, shopGenres, shopMenus, shops } from "../db/schema.js";
@@ -197,6 +197,8 @@ export type PublicShopDetail = Omit<PublicShopSummary, "image"> & {
   longitude: number;
   businessHours: string | null;
   regularHoliday: string | null;
+  /** 決済方法（並びは PAYMENT_METHODS の順。空は未入力） */
+  paymentMethods: PaymentMethod[];
   links: { website: string | null; instagram: string | null; x: string | null; tabelog: string | null };
   /** 写真（並び順。なければ空） */
   images: ImageUrls[];
@@ -215,6 +217,7 @@ export async function getPublicShop(db: DbExecutor, id: number): Promise<PublicS
       longitude: shops.longitude,
       businessHours: shops.businessHours,
       regularHoliday: shops.regularHoliday,
+      paymentMethods: shops.paymentMethods,
       websiteUrl: shops.websiteUrl,
       instagramUrl: shops.instagramUrl,
       xUrl: shops.xUrl,
@@ -260,6 +263,7 @@ export async function getPublicShop(db: DbExecutor, id: number): Promise<PublicS
     longitude: row.longitude!,
     businessHours: row.businessHours,
     regularHoliday: row.regularHoliday,
+    paymentMethods: PAYMENT_METHODS.filter((m) => row.paymentMethods.includes(m)),
     links: { website: row.websiteUrl, instagram: row.instagramUrl, x: row.xUrl, tabelog: row.tabelogUrl },
     images: images.map(({ small, large }) => ({ small, large })),
     menus,

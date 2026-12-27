@@ -1,0 +1,2 @@
+ALTER TABLE "shops" ADD COLUMN "payment_methods" text[] DEFAULT '{}' NOT NULL;--> statement-breakpoint
+ALTER TABLE "shops" ADD CONSTRAINT "shops_payment_methods_valid" CHECK ("shops"."payment_methods" <@ ARRAY['cash', 'credit', 'paypay']::text[]);
