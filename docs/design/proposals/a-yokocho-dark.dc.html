@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>案A 夜の横丁</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;family=Zen+Kaku+Gothic+New:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#ffb547}a:hover{color:#ffd08a}
+</style>
+</helmet>
+<div style="width: 390px; height: 1920px; box-sizing: border-box; display: flex; flex-direction: column; background: #14121a; color: #f3eee6; font-family: 'Zen Kaku Gothic New', sans-serif;">
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid #2c2834;">
+    <span style="font-family: 'Dela Gothic One', sans-serif; font-size: 22px; color: {{accent}}; letter-spacing: 0.02em;">蒲田しよか！</span>
+    <a href="#" style="font-size: 14px; color: #d9d2c5; text-decoration: none; padding: 10px 4px;">お店を探す</a>
+  </header>
+
+  <section style="padding: 36px 20px 28px; display: flex; flex-direction: column; gap: 14px;">
+    <p style="margin: 0; font-size: 13px; letter-spacing: 0.18em; color: {{accent}}; font-weight: 700;">KAMATA NIGHT GUIDE</p>
+    <h1 style="margin: 0; font-family: 'Dela Gothic One', sans-serif; font-size: 40px; line-height: 1.2; color: #fbf7f0;">蒲田で、<br>どこ行こか。</h1>
+    <p style="margin: 0; font-size: 15px; line-height: 1.7; color: #c9c1b4;">管理人が通う蒲田の飲み屋を、地域とジャンルで手軽に。</p>
+    <form style="display: flex; gap: 8px; margin-top: 10px;">
+      <label for="qa" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">キーワード</label>
+      <input id="qa" type="search" placeholder="店名・料理・メニュー" style="flex: 1; min-width: 0; height: 50px; box-sizing: border-box; border-radius: 14px; border: 1px solid #3a3544; background: #1f1c27; color: #f3eee6; padding: 0 16px; font-size: 16px; font-family: inherit;">
+      <button type="button" style="height: 50px; padding: 0 20px; border: 0; border-radius: 14px; background: {{accent}}; color: #1a1408; font-weight: 700; font-size: 16px; font-family: inherit;">検索</button>
+    </form>
+  </section>
+
+  <section style="padding: 8px 20px 28px; display: flex; flex-direction: column; gap: 14px;">
+    <h2 style="margin: 0; font-size: 18px; font-weight: 700; color: #fbf7f0;">地域から探す</h2>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;">
+      <a href="#" style="display: flex; flex-direction: column; justify-content: space-between; height: 96px; box-sizing: border-box; padding: 14px 16px; border-radius: 18px; background: #221e2b; border: 1px solid #3a3544; text-decoration: none; color: #fbf7f0;">
+        <span style="font-size: 12px; color: #a59d90;">JR・東急</span>
+        <span style="font-size: 20px; font-weight: 700;">東口</span>
+        <span style="font-size: 13px; color: {{accent}};">2 件</span>
+      </a>
+      <a href="#" style="display: flex; flex-direction: column; justify-content: space-between; height: 96px; box-sizing: border-box; padding: 14px 16px; border-radius: 18px; background: #221e2b; border: 1px solid #3a3544; text-decoration: none; color: #fbf7f0;">
+        <span style="font-size: 12px; color: #a59d90;">JR・東急</span>
+        <span style="font-size: 20px; font-weight: 700;">西口</span>
+        <span style="font-size: 13px; color: {{accent}};">1 件</span>
+      </a>
+      <a href="#" style="display: flex; flex-direction: column; justify-content: space-between; height: 96px; box-sizing: border-box; padding: 14px 16px; border-radius: 18px; background: #221e2b; border: 1px solid #3a3544; text-decoration: none; color: #fbf7f0;">
+        <span style="font-size: 12px; color: #a59d90;">京急</span>
+        <span style="font-size: 20px; font-weight: 700;">京急蒲田</span>
+        <span style="font-size: 13px; color: {{accent}};">1 件</span>
+      </a>
+      <div aria-disabled="true" style="display: flex; flex-direction: column; justify-content: space-between; height: 96px; box-sizing: border-box; padding: 14px 16px; border-radius: 18px; background: #18161e; border: 1px dashed #3a3544; color: #8d8579;">
+        <span style="font-size: 12px;">東急池上線</span>
+        <span style="font-size: 20px; font-weight: 700;">蓮沼・矢口</span>
+        <span style="font-size: 13px;">まだありません</span>
+      </div>
+      <a href="#" style="grid-column: span 2; display: flex; align-items: center; justify-content: space-between; height: 60px; box-sizing: border-box; padding: 0 18px; border-radius: 18px; background: {{accent}}; text-decoration: none; color: #1a1408; font-weight: 700; font-size: 17px;">
+        すべての地域
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </a>
+    </div>
+  </section>
+
+  <section style="padding: 8px 20px 28px; display: flex; flex-direction: column; gap: 14px;">
+    <div style="display: flex; align-items: baseline; justify-content: space-between;">
+      <h2 style="margin: 0; font-size: 18px; font-weight: 700; color: #fbf7f0;">新着のお店</h2>
+      <a href="#" style="font-size: 14px; padding: 8px 0;">すべて見る</a>
+    </div>
+    <a href="#" style="display: block; border-radius: 20px; overflow: hidden; background: #1f1c27; border: 1px solid #2f2a38; text-decoration: none; color: inherit;">
+      <div data-picture-slot style="width: 100%; aspect-ratio: 4 / 3; background: #2a2533; display: flex; align-items: center; justify-content: center; color: #8d8579; font-size: 13px;">店舗写真</div>
+      <div style="padding: 16px; display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px;">
+          <span style="padding: 3px 10px; border-radius: 999px; background: {{accent}}; color: #1a1408; font-weight: 700;">✓ 管理人訪問済</span>
+          <span style="padding: 3px 10px; border-radius: 999px; background: #2f2a38; color: #d9d2c5;">東口</span>
+          <span style="padding: 3px 10px; border-radius: 999px; background: #2f2a38; color: #d9d2c5;">居酒屋</span>
+        </div>
+        <h3 style="margin: 0; font-size: 20px; font-weight: 700; color: #fbf7f0;">立ち飲み くしかつ</h3>
+        <p style="margin: 0; font-size: 14px; line-height: 1.7; color: #c9c1b4;">一本100円からの串カツと、せんべろセットが人気の立ち飲み。</p>
+        <p style="margin: 0; font-size: 12px; color: #a59d90;">立ち飲み・カラオケなし・夜 1,000〜2,000円</p>
+      </div>
+    </a>
+    <a href="#" style="display: block; border-radius: 20px; overflow: hidden; background: #1f1c27; border: 1px solid #2f2a38; text-decoration: none; color: inherit;">
+      <div data-picture-slot style="width: 100%; aspect-ratio: 4 / 3; background: #2a2533; display: flex; align-items: center; justify-content: center; color: #8d8579; font-size: 13px;">店舗写真</div>
+      <div style="padding: 16px; display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px;">
+          <span style="padding: 3px 10px; border-radius: 999px; border: 1px solid #5a5466; color: #d9d2c5;">気になる（未訪問）</span>
+          <span style="padding: 3px 10px; border-radius: 999px; background: #2f2a38; color: #d9d2c5;">京急蒲田</span>
+          <span style="padding: 3px 10px; border-radius: 999px; background: #2f2a38; color: #d9d2c5;">スナック</span>
+        </div>
+        <h3 style="margin: 0; font-size: 20px; font-weight: 700; color: #fbf7f0;">スナック ひまわり</h3>
+        <p style="margin: 0; font-size: 14px; line-height: 1.7; color: #c9c1b4;">ママの手料理と DAM の最新曲。常連さんもはじめての人もすぐ打ち解けられるお店です。</p>
+        <p style="margin: 0; font-size: 12px; color: #a59d90;">カウンター・カラオケ DAM・夜 3,000〜5,000円</p>
+      </div>
+    </a>
+  </section>
+
+  <footer style="margin-top: auto; padding: 24px 20px; border-top: 1px solid #2c2834; font-size: 12px; line-height: 1.7; color: #a59d90;">
+    掲載情報は訪問時のものです。最新の営業情報は各店舗にご確認ください。<br>© 蒲田しよか！
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#ffb547","options":["#ffb547","#ff7a59","#7ee0c3"]},"$preview":{"width":390,"height":1920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#ffb547' };
+  }
+}
+</script>
+</body>
+</html>
