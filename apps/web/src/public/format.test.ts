@@ -31,9 +31,12 @@ describe("公開サイトの表示", () => {
     expect(priceLabel(null)).toBeNull();
   });
 
-  it("決済方法は「・」でつなぎ、なければ null", () => {
+  it("決済方法は「・」でつなぎ、現金だけなら「現金のみ」、なければ null", () => {
     expect(paymentLabel({ paymentMethods: ["cash", "credit", "paypay"] })).toBe("現金・クレジット・PayPay");
     expect(paymentLabel({ paymentMethods: ["paypay"] })).toBe("PayPay");
+    // 現金だけのお店は「現金のみ」（カードや PayPay が使えないと分かるように）
+    expect(paymentLabel({ paymentMethods: ["cash"] })).toBe("現金のみ");
+    expect(paymentLabel({ paymentMethods: ["cash", "paypay"] })).toBe("現金・PayPay");
     expect(paymentLabel({ paymentMethods: [] })).toBeNull();
   });
 });
