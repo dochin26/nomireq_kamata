@@ -1,4 +1,4 @@
-import { BUDGET_RANGES, KARAOKE_MODELS, SEAT_TYPES, SHOP_STATUSES } from "@kamata/shared";
+import { BUDGET_RANGES, KARAOKE_MODELS, PAYMENT_METHODS, SEAT_TYPES, SHOP_STATUSES } from "@kamata/shared";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -136,6 +136,8 @@ export const shops = pgTable(
     hasKaraoke: boolean("has_karaoke"),
     /** カラオケの機種（あり のときだけ 1 つ以上）。重複は保存前に API 側で除く */
     karaokeModels: text("karaoke_models", { enum: KARAOKE_MODELS }).array().notNull().default(sql`'{}'`),
+    /** 決済方法（空は未入力）。重複は保存前に API 側で除く */
+    paymentMethods: text("payment_methods", { enum: PAYMENT_METHODS }).array().notNull().default(sql`'{}'`),
     budgetLunch: text("budget_lunch", { enum: BUDGET_RANGES }),
     budgetDinner: text("budget_dinner", { enum: BUDGET_RANGES }),
     businessHours: text("business_hours"),
@@ -196,6 +198,7 @@ export const shops = pgTable(
     httpUrlCheck("shops_tabelog_url_http", t.tabelogUrl),
     valuesIn("shops_seat_types_valid", t.seatTypes, SEAT_TYPES),
     valuesIn("shops_karaoke_models_valid", t.karaokeModels, KARAOKE_MODELS),
+    valuesIn("shops_payment_methods_valid", t.paymentMethods, PAYMENT_METHODS),
     valueIn("shops_budget_lunch_valid", t.budgetLunch, BUDGET_RANGES),
     valueIn("shops_budget_dinner_valid", t.budgetDinner, BUDGET_RANGES),
   ],

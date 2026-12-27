@@ -1,5 +1,5 @@
 /** 公開サイトの表示用の文言（画面から切り離してテストする） */
-import { BUDGET_RANGE_LABELS, KARAOKE_MODEL_LABELS, SEAT_TYPE_LABELS } from "@kamata/shared";
+import { BUDGET_RANGE_LABELS, KARAOKE_MODEL_LABELS, PAYMENT_METHOD_LABELS, type PaymentMethod, SEAT_TYPE_LABELS } from "@kamata/shared";
 import type { PublicShopSummary } from "./api";
 
 /** カラオケの表示。「あり」なら機種を並べ、機種不明なら「機種不明」とする */
@@ -31,4 +31,15 @@ export function seatLabel(shop: Pick<PublicShopSummary, "seatTypes">): string | 
 /** メニューの価格（税込。なければ null） */
 export function priceLabel(price: number | null): string | null {
   return price === null ? null : `${price.toLocaleString("ja-JP")}円`;
+}
+
+/**
+ * 決済方法の表示（「現金・クレジット・PayPay」。なければ null）。
+ * 現金だけのお店は「現金のみ」にする（「現金も使える」ではなく「カードや PayPay は使えない」と分かるように）
+ */
+export function paymentLabel(shop: { paymentMethods: readonly PaymentMethod[] }): string | null {
+  const methods = shop.paymentMethods;
+  if (methods.length === 0) return null;
+  if (methods.length === 1 && methods[0] === "cash") return `${PAYMENT_METHOD_LABELS.cash}のみ`;
+  return methods.map((m) => PAYMENT_METHOD_LABELS[m]).join("・");
 }

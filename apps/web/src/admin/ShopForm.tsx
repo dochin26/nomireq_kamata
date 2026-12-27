@@ -5,6 +5,8 @@ import {
   type FieldErrors,
   KARAOKE_MODEL_LABELS,
   KARAOKE_MODELS,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_METHODS,
   SEAT_TYPE_LABELS,
   SEAT_TYPES,
   SHOP_LIMITS,
@@ -310,6 +312,18 @@ export function ShopForm({ form, onChange, errors, masters, disabled, shopId }: 
         </Field>
         <Field label="定休日" htmlFor="regularHoliday" hint="例: 日曜・祝日" errors={errorsFor(errors, "regularHoliday")}>
           <input id="regularHoliday" className={inputClass} value={form.regularHoliday} onChange={text("regularHoliday")} maxLength={SHOP_LIMITS.freeText} />
+        </Field>
+        <Field label="決済方法" badge="複数可" hint="選ばなければ公開サイトには出しません" errors={errorsFor(errors, "paymentMethods")}>
+          <div className="flex flex-wrap gap-2">
+            {PAYMENT_METHODS.map((m) => (
+              <CheckChip
+                key={m}
+                label={PAYMENT_METHOD_LABELS[m]}
+                checked={form.paymentMethods.includes(m)}
+                onChange={(checked) => set("paymentMethods")(toggleInList(form.paymentMethods, m, checked))}
+              />
+            ))}
+          </div>
         </Field>
       </Section>
 

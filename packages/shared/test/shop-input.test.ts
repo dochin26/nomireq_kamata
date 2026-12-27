@@ -39,6 +39,13 @@ function errorsOf(input: unknown): Record<string, string[]> {
 }
 
 describe("店舗の入力", () => {
+  it("決済方法は現金・クレジット・PayPay から複数選べ、重複は除き、知らない値は受け付けない", () => {
+    const ok = shopInputSchema.safeParse({ name: "店", paymentMethods: ["cash", "paypay", "cash"] });
+    expect(ok.data?.paymentMethods).toEqual(["cash", "paypay"]);
+    expect(shopInputSchema.safeParse({ name: "店", paymentMethods: ["bitcoin"] }).success).toBe(false);
+    expect(shopInputSchema.safeParse({ name: "店" }).data?.paymentMethods).toEqual([]);
+  });
+
   it("下書きは店名だけで保存でき、未入力の項目は null / 空配列になる", () => {
     expect(shopInputSchema.parse({ name: "気になる店" })).toEqual({
       name: "気になる店",
@@ -52,6 +59,7 @@ describe("店舗の入力", () => {
       seatTypes: [],
       hasKaraoke: null,
       karaokeModels: [],
+      paymentMethods: [],
       budgetLunch: null,
       budgetDinner: null,
       businessHours: null,

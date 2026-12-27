@@ -29,6 +29,15 @@ export const SEAT_TYPE_LABELS: Record<SeatType, string> = {
   table: "テーブル",
 };
 
+/** 決済方法（複数選べる。空は未入力で、公開サイトには出さない） */
+export const PAYMENT_METHODS = ["cash", "credit", "paypay"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "現金",
+  credit: "クレジット",
+  paypay: "PayPay",
+};
+
 export const BUDGET_RANGES = ["under_1000", "1000_2000", "2000_3000", "3000_5000", "over_5000"] as const;
 export type BudgetRange = (typeof BUDGET_RANGES)[number];
 export const BUDGET_RANGE_LABELS: Record<BudgetRange, string> = {
@@ -205,6 +214,7 @@ const shopFields = z.object({
     /** カラオケの有無。null は未確認（下書きのみ可） */
     hasKaraoke: z.boolean().nullish().transform((v) => v ?? null),
     karaokeModels: uniqueArray(z.enum(KARAOKE_MODELS), KARAOKE_MODELS.length, "カラオケの機種").default([]),
+    paymentMethods: uniqueArray(z.enum(PAYMENT_METHODS), PAYMENT_METHODS.length, "決済方法").default([]),
     budgetLunch: z.enum(BUDGET_RANGES).nullish().transform((v) => v ?? null),
     budgetDinner: z.enum(BUDGET_RANGES).nullish().transform((v) => v ?? null),
     businessHours: optionalText(SHOP_LIMITS.freeText),

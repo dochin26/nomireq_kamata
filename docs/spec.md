@@ -56,14 +56,14 @@ app (Hono / Node LTS)
   - 非表示は**管理画面の選択肢だけ**に効く。公開中の店舗が使っている間は、公開サイトの検索の選択肢にも店舗詳細にも出す
     （非表示にしたことで、公開中の店舗がエリア・ジャンルで見つからなくならないように）。
     公開中の店舗が使っている項目を非表示にするときは、管理画面でそのことを確認してから切り替える
-- 値の一覧（席タイプ・予算帯・カラオケの機種）は enum ではなく text（配列は text[]）で持ち、許す値は CHECK 制約で決める。
+- 値の一覧（席タイプ・予算帯・カラオケの機種・決済方法）は enum ではなく text（配列は text[]）で持ち、許す値は CHECK 制約で決める。
   値は `packages/shared` の定数から作る（enum は値を消す・名前を変えるのが難しいため）。下書き / 公開（`shop_status`）だけは増減しないので enum
   - 席タイプ（`shops.seat_types`、複数）: standing（立ち飲み）, counter（カウンター）, table（テーブル）
   - カラオケの機種（`shops.karaoke_models`、複数）: dam（DAM）, joysound（JOYSOUND）, other（その他）, unknown（機種不明）
   - 予算帯（`shops.budget_lunch` / `budget_dinner`）: under_1000, 1000_2000, 2000_3000, 3000_5000, over_5000
 - `shops`: id, name, introduction, address, latitude, longitude, google_place_id, area_id,
   budget_lunch, budget_dinner（予算帯）, business_hours, regular_holiday（自由入力）,
-  website_url, instagram_url, x_url, tabelog_url, visited_on（date、NULL = 未訪問）,
+  payment_methods（text[]、空 = 未入力）, website_url, instagram_url, x_url, tabelog_url, visited_on（date、NULL = 未訪問）,
   status（draft / published）, first_published_at, search_text, created_at, updated_at
   - 下書きは店名だけで保存できる。公開時は first_published_at・紹介文・住所・エリア・カラオケの有無・緯度経度が必須（CHECK 制約。共有スキーマも同じルール）
   - `first_published_at`: 初めて公開した日時。非公開→再公開では変えない（「新着店舗」はこの新しい順）。最終更新日時は `updated_at`
@@ -72,7 +72,7 @@ app (Hono / Node LTS)
   - カラオケ: `has_karaoke`（NULL = 未確認、true = あり、false = なし）と `karaoke_models`。
     「あり」なら機種が 1 つ以上、それ以外なら機種は空。「機種不明」は単独でのみ選べる（CHECK 制約。共有スキーマも同じルール）
   - URL 列は `http://` / `https://` で始まる値のみ（`javascript:` などによる XSS 対策。API でも検証する）
-  - 席タイプ・カラオケの機種の重複は API 側で除く
+  - 席タイプ・カラオケの機種・決済方法の重複は API 側で除く
 - `shop_images`: id, shop_id, object_key, sort_order（1 店舗最大 5 枚。並び順の 1 枚目が一覧のカードに出る）
   - 画像ファイルは S3 互換のオブジェクトストレージに置く（アプリは S3 API だけで話す。開発は compose.dev.yaml の storage、テストはメモリ上）
   - object_key は `shops/<店舗ID>/<UUID>`。ファイルは WebP の大（長辺 1600px、`-l.webp`）と小（長辺 600px、`-s.webp`）と、共有したときのプレビュー用の JPEG（1200×630 に切り抜いたもの、`-og.jpg`。LINE などは WebP を表示しないことがあるため）
@@ -92,6 +92,7 @@ app (Hono / Node LTS)
 - ジャンル: 餃子, 中華, ラーメン, 居酒屋, 焼肉・ホルモン, 寿司・和食, 洋食, カフェ, バー, スナック, 海鮮, 肉, フレンチ, 焼きとん, 串
 - 席タイプ: 立ち飲み / カウンター / テーブル
 - カラオケの機種: DAM / JOYSOUND / その他 / 機種不明
+- 決済方法（複数）: 現金（cash）/ クレジット（credit）/ PayPay（paypay）。選ばなければ未入力として公開サイトには出さない。現金だけのお店は「現金のみ」と表示する
 - 予算帯（昼・夜それぞれ）: 〜1,000円 / 1,000〜2,000円 / 2,000〜3,000円 / 3,000〜5,000円 / 5,000円〜
 
 ## 5. 画面
@@ -122,7 +123,7 @@ app (Hono / Node LTS)
 - 存在しないページは「ページが見つかりません」を表示する
 - 店舗一覧（`/shops?…`）: 絞り込み結果、ページネーション
   - 存在しないエリア・ジャンルの URL は、その条件を外して検索し、外したことを表示する
-- 店舗詳細（`/shops/:id`）: 写真、おすすめメニュー、店舗情報（カラオケの有無・機種。機種不明は「機種不明」と表示。公開中の店舗は CHECK 制約で必ず あり / なし が入っており、未確認は下書きのみ）、各種リンク、訪問済みバッジ（訪問済みかどうかだけ。訪問日は出さない）、Google Map
+- 店舗詳細（`/shops/:id`）: 写真、おすすめメニュー、店舗情報（決済方法、カラオケの有無・機種。機種不明は「機種不明」と表示。公開中の店舗は CHECK 制約で必ず あり / なし が入っており、未確認は下書きのみ）、各種リンク、訪問済みバッジ（訪問済みかどうかだけ。訪問日は出さない）、Google Map
   - 下書き・存在しない店舗・数値でない ID は「お店が見つかりません」（下書きがあることも分からないようにする）
   - 未入力の項目（営業時間・定休日・席・予算・リンク・メニューなど）は表示しない
   - 地図は Maps Embed API の iframe。`google_place_id` があればその場所（店名・営業時間・口コミが出る）、なければ緯度経度にピンを立てる。「Google マップで開く」も同じ。API キーはビルド時の環境変数 `VITE_GOOGLE_MAPS_EMBED_KEY`（ブラウザから見えるキーなので、Google Cloud 側で Maps Embed API だけ・公開サイトのドメインからだけに制限する）。キーがなければ埋め込まず「Google マップで開く」のリンクだけを出す

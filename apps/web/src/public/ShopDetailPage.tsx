@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { fetchPublicShop, type PublicShopDetail } from "./api";
 import { SectionHeading } from "./SectionHeading";
 import { TagLabel, VisitedBadge } from "./VisitedBadge";
-import { budgetLabel, karaokeDetailLabel, priceLabel, seatLabel } from "./format";
+import { budgetLabel, karaokeDetailLabel, paymentLabel, priceLabel, seatLabel } from "./format";
 import { MAPS_EMBED_KEY, mapEmbedUrl, mapLinkUrl } from "./map";
 import { NotFoundPage } from "./NotFoundPage";
 import { PhotoCarousel } from "./PhotoCarousel";
@@ -65,6 +65,7 @@ function ShopDetail({ shop }: { shop: PublicShopDetail }) {
     ["定休日", shop.regularHoliday],
     ["席", seatLabel(shop)],
     ["予算", budgetLabel(shop)],
+    ["決済", paymentLabel(shop)],
     ["カラオケ", karaokeDetailLabel(shop)],
   ];
   const links = [

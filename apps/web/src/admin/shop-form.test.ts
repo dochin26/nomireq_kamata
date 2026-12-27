@@ -30,6 +30,7 @@ const detail: ShopDetail = {
   seatTypes: ["counter"],
   hasKaraoke: true,
   karaokeModels: ["dam"],
+  paymentMethods: ["cash", "paypay"],
   budgetLunch: null,
   budgetDinner: "2000_3000",
   businessHours: null,
